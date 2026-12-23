@@ -22,7 +22,7 @@ test('владелец возвращается из типов встреч в 
     .click()
   await page.waitForURL('**/owner/meeting-types')
   await expect(page.getByRole('heading', { name: 'Типы встреч' })).toBeVisible()
-  await expect(page.getByText('Нет активных типов встреч')).toBeVisible()
+  await expect(page.getByText('Создать тип встречи')).toBeVisible()
 
   await page.getByRole('button', { name: 'Назад', exact: true }).click()
   await page.waitForURL('**/owner')
