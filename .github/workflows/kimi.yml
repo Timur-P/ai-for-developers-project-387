@@ -199,7 +199,30 @@ jobs:
           NODE
 
           PROMPT="$(cat "$PROMPT_FILE")"
+          set +e
           kimi -p "$PROMPT" --output-format stream-json > "$JSONL_FILE"
+          KIMI_EXIT_CODE=$?
+          set -e
+          if [ "$KIMI_EXIT_CODE" -ne 0 ]; then
+            node <<'NODE'
+          const fs = require('node:fs');
+          const logPath = `${process.env.RUNNER_TEMP}/kimi-code-home/logs/kimi-code.log`;
+          if (!fs.existsSync(logPath)) {
+            console.error('Kimi diagnostic log was not created.');
+            process.exit(0);
+          }
+          let lines = fs.readFileSync(logPath, 'utf8')
+            .split('\n')
+            .filter((line) => /error|failed|failure|exception|status|model/i.test(line))
+            .slice(-60)
+            .join('\n');
+          for (const secret of [process.env.KIMI_MODEL_API_KEY, process.env.AGENT_GITHUB_TOKEN, process.env.GITHUB_TOKEN]) {
+            if (secret) lines = lines.split(secret).join('<REDACTED>');
+          }
+          console.error(lines.replace(/Bearer\s+\S+/gi, 'Bearer <REDACTED>') || 'No error details found in the Kimi log.');
+          NODE
+            exit "$KIMI_EXIT_CODE"
+          fi
 
           jq -rs '[.[] | select(.role == "assistant" and .content != null and (.tool_calls | not)) | .content] | last // empty' \
             "$JSONL_FILE" > "$RESPONSE_FILE"
