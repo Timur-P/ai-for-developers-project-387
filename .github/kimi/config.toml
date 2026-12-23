@@ -1,0 +1,326 @@
+merge_all_available_skills = true
+extra_skill_dirs = ["~/.agents/skills"]
+telemetry = false
+
+[permission]
+dangerous_command_guard = true
+
+[[permission.rules]]
+decision = "allow"
+pattern = "Read(/home/runner/.agents/skills/**)"
+reason = "Shared read-only agent skills"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(**/.env*)"
+reason = "Environment files may contain secrets"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(**/.env*)"
+reason = "Environment files may contain secrets"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(**/.env*)"
+reason = "Environment files may contain secrets"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(**/.ssh/**)"
+reason = "SSH credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(**/.ssh/**)"
+reason = "SSH credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(**/.ssh/**)"
+reason = "SSH credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(**/id_rsa*)"
+reason = "SSH private keys"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(**/id_rsa*)"
+reason = "SSH private keys"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(**/id_rsa*)"
+reason = "SSH private keys"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(**/id_ed25519*)"
+reason = "SSH private keys"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(**/id_ed25519*)"
+reason = "SSH private keys"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(**/id_ed25519*)"
+reason = "SSH private keys"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(**/*.pem)"
+reason = "Private keys and certificates"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(**/*.pem)"
+reason = "Private keys and certificates"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(**/*.pem)"
+reason = "Private keys and certificates"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(**/*.key)"
+reason = "Private keys"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(**/*.key)"
+reason = "Private keys"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(**/*.key)"
+reason = "Private keys"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(**/.aws/**)"
+reason = "AWS credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(**/.aws/**)"
+reason = "AWS credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(**/.aws/**)"
+reason = "AWS credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(**/.config/gcloud/**)"
+reason = "Google Cloud credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(**/.config/gcloud/**)"
+reason = "Google Cloud credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(**/.config/gcloud/**)"
+reason = "Google Cloud credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(**/.azure/**)"
+reason = "Azure credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(**/.azure/**)"
+reason = "Azure credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(**/.azure/**)"
+reason = "Azure credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(**/.kube/**)"
+reason = "Kubernetes credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(**/.kube/**)"
+reason = "Kubernetes credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(**/.kube/**)"
+reason = "Kubernetes credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(**/.docker/config.json)"
+reason = "Docker registry credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(**/.docker/config.json)"
+reason = "Docker registry credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(**/.docker/config.json)"
+reason = "Docker registry credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(**/.netrc)"
+reason = "Stored network credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(**/.netrc)"
+reason = "Stored network credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(**/.netrc)"
+reason = "Stored network credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(/etc/**)"
+reason = "System configuration is outside the workspace"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(/etc/**)"
+reason = "System configuration is outside the workspace"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(/etc/**)"
+reason = "System configuration is outside the workspace"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(/root/**)"
+reason = "Root home is outside the workspace"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(/root/**)"
+reason = "Root home is outside the workspace"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(/root/**)"
+reason = "Root home is outside the workspace"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(/home/runner/.config/**)"
+reason = "User configuration may contain credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(/home/runner/.config/**)"
+reason = "User configuration may contain credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(/home/runner/.config/**)"
+reason = "User configuration may contain credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(/home/runner/.local/**)"
+reason = "User-local data is outside the workspace"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(/home/runner/.local/**)"
+reason = "User-local data is outside the workspace"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(/home/runner/.local/**)"
+reason = "User-local data is outside the workspace"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(/home/runner/.cache/**)"
+reason = "Caches are outside the workspace"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(/home/runner/.cache/**)"
+reason = "Caches are outside the workspace"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(/home/runner/.cache/**)"
+reason = "Caches are outside the workspace"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(/home/runner/.kimi-code/**)"
+reason = "The persistent Kimi home is not used in CI"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(/home/runner/.kimi-code/**)"
+reason = "The persistent Kimi home is not used in CI"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(/home/runner/.kimi-code/**)"
+reason = "The persistent Kimi home is not used in CI"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(/home/runner/.npm/**)"
+reason = "npm cache and credentials are outside the workspace"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(/home/runner/.npm/**)"
+reason = "npm cache and credentials are outside the workspace"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(/home/runner/.npm/**)"
+reason = "npm cache and credentials are outside the workspace"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(/home/runner/.agents/**)"
+reason = "Shared skills are read-only"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(/home/runner/.agents/**)"
+reason = "Shared skills are read-only"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Bash(*rm -rf*)"
+reason = "Recursive forced deletion is prohibited"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Bash(*rm -fr*)"
+reason = "Recursive forced deletion is prohibited"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Bash(*git push*--force*)"
+reason = "Force push is prohibited"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Bash(*git push*-f*)"
+reason = "Force push is prohibited"

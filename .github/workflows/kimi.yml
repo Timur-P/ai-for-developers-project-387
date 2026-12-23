@@ -1,0 +1,219 @@
+name: Kimi Code
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+
+concurrency:
+  group: kimi-${{ github.repository }}-${{ github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    name: Authorize request and inspect PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      allowed: ${{ steps.evaluate.outputs.allowed }}
+      number: ${{ steps.evaluate.outputs.number }}
+      kind: ${{ steps.evaluate.outputs.kind }}
+      ref: ${{ steps.evaluate.outputs.ref }}
+      command: ${{ steps.evaluate.outputs.command }}
+      request: ${{ steps.evaluate.outputs.request }}
+    steps:
+      - name: Evaluate comment
+        id: evaluate
+        uses: actions/github-script@v7
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const payload = context.payload;
+            const comment = payload.comment;
+            const body = comment?.body ?? '';
+            const isIssueComment = context.eventName === 'issue_comment';
+            const isReviewComment = context.eventName === 'pull_request_review_comment';
+            const number = isIssueComment
+              ? payload.issue?.number
+              : payload.pull_request?.number;
+            const match = body.match(/^\s*\/(oc|opencode)(?:\s+([\s\S]*))?$/);
+
+            core.setOutput('allowed', 'false');
+            core.setOutput('number', number ?? '');
+            core.setOutput('kind', '');
+            core.setOutput('ref', '');
+            core.setOutput('command', match ? `/${match[1]}` : '');
+            core.setOutput('request', match?.[2]?.trim() ?? '');
+
+            if (!comment || (!isIssueComment && !isReviewComment)) {
+              core.info('Unsupported event payload.');
+              return;
+            }
+            if (comment.user?.type === 'Bot' || payload.sender?.type === 'Bot' || comment.user?.login?.endsWith('[bot]')) {
+              core.info('Bot comment ignored.');
+              return;
+            }
+            if (body.includes('<!-- kimi-agent-response -->')) {
+              core.info('Kimi agent response ignored.');
+              return;
+            }
+            if (comment.user?.login !== 'Timur-P') {
+              core.info('Comment author is not in the allowlist.');
+              return;
+            }
+            if (!match) {
+              core.info('Comment does not contain a supported command.');
+              return;
+            }
+
+            const isPullRequest = isReviewComment || Boolean(payload.issue?.pull_request);
+            if (isPullRequest) {
+              const pullRequest = isReviewComment
+                ? payload.pull_request
+                : (await github.rest.pulls.get({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    pull_number: number,
+                  })).data;
+              const headRepository = pullRequest.head?.repo?.full_name;
+              if (!headRepository || headRepository !== payload.repository.full_name) {
+                core.info('Pull requests from forks are not supported.');
+                return;
+              }
+              core.setOutput('kind', 'pull_request');
+              core.setOutput('ref', `refs/pull/${number}/head`);
+            } else {
+              core.setOutput('kind', 'issue');
+            }
+
+            core.setOutput('allowed', 'true');
+            core.info(`Authorized Kimi request for ${isPullRequest ? 'PR' : 'issue'} #${number}.`);
+
+  agent:
+    name: Run Kimi Code CLI
+    needs: preflight
+    if: needs.preflight.outputs.allowed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    env:
+      KIMI_CODE_HOME: ${{ runner.temp }}/kimi-code-home
+      KIMI_CODE_NO_AUTO_UPDATE: '1'
+      KIMI_DISABLE_TELEMETRY: '1'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.AGENT_GITHUB_TOKEN }}
+          ref: ${{ needs.preflight.outputs.ref }}
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install Kimi Code CLI
+        run: |
+          npm install --global @moonshot-ai/kimi-code@2.10.2
+          kimi --version
+
+      - name: Install Matt Pocock skills
+        run: |
+          npx --yes skills@latest add mattpocock/skills --skill '*' --agent opencode --global --yes
+          for skill in to-spec to-tickets implement-spec; do
+            test -f "$HOME/.agents/skills/$skill/SKILL.md"
+          done
+
+      - name: Prepare isolated Kimi home
+        run: |
+          mkdir -p "$KIMI_CODE_HOME"
+          cp .github/kimi/config.toml "$KIMI_CODE_HOME/config.toml"
+          kimi doctor config "$KIMI_CODE_HOME/config.toml"
+
+      - name: Configure git identity
+        run: |
+          git config user.name kimi-agent
+          git config user.email kimi-agent@users.noreply.github.com
+
+      - name: Run Kimi
+        env:
+          KIMI_MODEL_NAME: kimi-k3.1-pro
+          KIMI_MODEL_PROVIDER_TYPE: kimi
+          KIMI_MODEL_BASE_URL: https://api.moonshot.ai/v1
+          KIMI_MODEL_API_KEY: ${{ secrets.KIMI_API_KEY }}
+          KIMI_CODE_TRUST_WORKSPACE: '1'
+          AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          ISSUE_NUMBER: ${{ needs.preflight.outputs.number }}
+          OBJECT_KIND: ${{ needs.preflight.outputs.kind }}
+          USER_COMMAND: ${{ needs.preflight.outputs.command }}
+          USER_REQUEST: ${{ needs.preflight.outputs.request }}
+        run: |
+          set -euo pipefail
+          export PROMPT_FILE="$RUNNER_TEMP/kimi-prompt.txt"
+          export JSONL_FILE="$RUNNER_TEMP/kimi-response.jsonl"
+          export RESPONSE_FILE="$RUNNER_TEMP/kimi-final-response.md"
+
+          node <<'NODE'
+          const fs = require('node:fs');
+          const request = process.env.USER_REQUEST || '(No additional request; ask what task should be performed.)';
+          const prompt = [
+            'You are Kimi Code CLI running in GitHub Actions. /oc and /opencode are historical aliases for this same agent.',
+            `Repository: ${process.env.REPOSITORY}`,
+            `Event type: ${process.env.EVENT_NAME}`,
+            `Object type: ${process.env.OBJECT_KIND}`,
+            `Issue or PR number: ${process.env.ISSUE_NUMBER}`,
+            `User command: ${process.env.USER_COMMAND}`,
+            '',
+            'Before acting, read AGENTS.md, the relevant files in docs/agents/, the full issue/PR discussion including review comments, and the current branch and git status.',
+            'Use the installed to-spec, to-tickets, and implement-spec skills when their workflows match the request.',
+            'For explain requests and other requests that ask only for an explanation, review, or discussion, do not change code or other files and do not create commits, branches, or PRs.',
+            'For implementation requests, follow the project instructions and run the applicable checks from AGENTS.md.',
+            'Read and manage ordinary Issues and their comments with GH_TOKEN="$GITHUB_TOKEN" gh commands.',
+            'Git push uses the persisted actions/checkout credentials. Do not replace those credentials.',
+            'Create pull requests with GH_TOKEN="$AGENT_GITHUB_TOKEN" gh pr create.',
+            'Do not print or expose secrets. Do not post the final response yourself; the workflow will publish it.',
+            '',
+            'User request:',
+            request,
+            '',
+            'Finish with the complete Markdown response that should be posted to the issue or PR.',
+          ].join('\n');
+          fs.writeFileSync(process.env.PROMPT_FILE, prompt);
+          NODE
+
+          PROMPT="$(cat "$PROMPT_FILE")"
+          kimi -p "$PROMPT" --output-format stream-json > "$JSONL_FILE"
+
+          jq -rs '[.[] | select(.role == "assistant" and .content != null and (.tool_calls | not)) | .content] | last // empty' \
+            "$JSONL_FILE" > "$RESPONSE_FILE"
+          test -s "$RESPONSE_FILE"
+
+      - name: Publish final response
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ needs.preflight.outputs.number }}
+          RESPONSE_FILE: ${{ runner.temp }}/kimi-final-response.md
+          COMMENT_FILE: ${{ runner.temp }}/kimi-comment.md
+        run: |
+          {
+            printf '<!-- kimi-agent-response -->\n\n'
+            cat "$RESPONSE_FILE"
+          } > "$COMMENT_FILE"
+          gh issue comment "$ISSUE_NUMBER" --repo "$REPOSITORY" --body-file "$COMMENT_FILE"
