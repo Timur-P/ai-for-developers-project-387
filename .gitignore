@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
+coverage/
+data/
+tsp-output/
+*.log
+.env
+frontend/dist/
+backend/dist/
+test-results/
+playwright-report/

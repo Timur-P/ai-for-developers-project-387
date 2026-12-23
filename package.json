@@ -1,0 +1,55 @@
+{
+  "name": "call-calendar",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Календарь звонков (Cal.com-lite): бронирование календаря. Бекенд Fastify + фронтенд Vite/React/TS/Material UI, контракт TypeSpec -> OpenAPI -> клиентский SDK.",
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "scripts": {
+    "dev": "concurrently \"npm run dev -w frontend\" \"npm run dev -w backend\"",
+    "dev:server": "npm run dev -w backend",
+    "openapi:typespec": "tsp compile openapi/api.tsp --output-dir openapi --option @typespec/openapi3.output-file=openapi.yaml && cp openapi/@typespec/*/openapi.yaml openapi/openapi.yaml && rm -rf openapi/@typespec tsp-output",
+    "openapi:client": "openapi-typescript openapi/openapi.yaml -o frontend/src/client/api.d.ts",
+    "openapi:generate": "npm run openapi:typespec && npm run openapi:client",
+    "openapi:check": "npm run openapi:generate && git diff --exit-code -- openapi/openapi.yaml frontend/src/client/api.d.ts",
+    "typecheck": "npm run openapi:check && npm run typecheck -w frontend && npm run typecheck -w backend",
+    "lint": "eslint frontend backend e2e playwright.config.ts vitest.config.ts && prettier --check \"frontend/**/*.{ts,tsx,json,css,html}\" \"backend/**/*.{ts,json}\" \"shared/**/*.{mjs,mts}\" \"e2e/**/*.ts\" \"playwright.config.ts\"",
+    "build:server": "npm run build -w backend",
+    "build": "npm run openapi:generate && npm run build -w frontend && npm run build:server",
+    "test": "npm run test -w frontend && npm run test -w backend",
+    "test:e2e": "npm run build && playwright test",
+    "test:docker": "bash scripts/docker-smoke.sh",
+    "test:race": "npm run test:race -w backend",
+    "test:watch": "vitest",
+    "check": "npm run lint && npm run typecheck && npm run test"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.1",
+    "@typespec/compiler": "1.11.0",
+    "@typespec/http": "1.11.0",
+    "@typespec/openapi": "1.11.0",
+    "@typespec/openapi3": "1.11.0",
+    "concurrently": "9.2.5",
+    "eslint": "10.17.0",
+    "eslint-config-prettier": "10.2.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "eslint-plugin-react-refresh": "0.5.8",
+    "globals": "17.15.0",
+    "openapi-typescript": "7.13.0",
+    "prettier": "3.10.3",
+    "typescript": "5.8.3",
+    "typescript-eslint": "8.76.0",
+    "vitest": "3.2.7"
+  },
+  "overrides": {
+    "@typespec/compiler": "1.11.0",
+    "@typespec/http": "1.11.0",
+    "@typespec/openapi": "1.11.0",
+    "@typespec/openapi3": "1.11.0",
+    "@typespec/asset-emitter": "0.79.1",
+    "@typespec/json-schema": "1.11.0"
+  }
+}

@@ -1,0 +1,14 @@
+.git
+.github
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+.vite
+coverage
+data
+test-results
+playwright-report
+*.log
+.env
+.env.*
+frontend/src/client/api.d.ts

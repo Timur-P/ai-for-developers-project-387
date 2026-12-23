@@ -1,0 +1,19 @@
+services:
+  app:
+    build: .
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      FRONTEND_DIST: /app/frontend/dist
+      DATABASE_PATH: /app/data/calendar.sqlite
+      OWNER_LOGIN: ${OWNER_LOGIN:-}
+      OWNER_PASSWORD_HASH: ${OWNER_PASSWORD_HASH:-}
+      CSRF_SECRET: ${CSRF_SECRET:-}
+      APP_ORIGIN: ${APP_ORIGIN:-}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+    volumes:
+      - calendar-data:/app/data
+
+volumes:
+  calendar-data:

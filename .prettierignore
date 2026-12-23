@@ -1,0 +1,4 @@
+**/dist/
+**/node_modules/
+**/*.tsbuildinfo
+frontend/src/client/api.d.ts
