@@ -518,7 +518,9 @@ describe('Восстановление после ошибок создания'
       ),
     ).toBeTruthy()
     expect(getMeetingTypeMock).toHaveBeenCalledWith(meetingType.id)
-    expect(getMeetingTypeSlotsMock).toHaveBeenCalledTimes(2)
+    await waitFor(() =>
+      expect(getMeetingTypeSlotsMock).toHaveBeenCalledTimes(2),
+    )
     expect(sessionStorage.length).toBe(0)
 
     fireEvent.click(await screen.findByRole('button', { name: '12:00' }))
@@ -559,7 +561,9 @@ describe('Восстановление после ошибок создания'
       ).toBeTruthy()
       expect(sessionStorage.length).toBe(0)
       expect(onCatalogRefresh).toHaveBeenCalledOnce()
-      expect(getMeetingTypeSlotsMock).toHaveBeenCalledTimes(2)
+      await waitFor(() =>
+        expect(getMeetingTypeSlotsMock).toHaveBeenCalledTimes(2),
+      )
       expect(
         (await screen.findByRole('button', { name: '12:00' })).getAttribute(
           'aria-pressed',
