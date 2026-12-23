@@ -207,15 +207,18 @@ jobs:
           if [ "$KIMI_EXIT_CODE" -ne 0 ]; then
             node <<'NODE'
           const fs = require('node:fs');
-          const logPath = `${process.env.RUNNER_TEMP}/kimi-code-home/logs/kimi-code.log`;
-          if (!fs.existsSync(logPath)) {
-            console.error('Kimi diagnostic log was not created.');
-            process.exit(0);
-          }
+          const kimiHome = `${process.env.RUNNER_TEMP}/kimi-code-home`;
           const jsonlPath = `${process.env.RUNNER_TEMP}/kimi-response.jsonl`;
           const jsonl = fs.existsSync(jsonlPath) ? fs.readFileSync(jsonlPath, 'utf8') : 'JSONL output was not created.';
-          const logTail = fs.readFileSync(logPath, 'utf8').split('\n').slice(-300).join('\n');
-          let diagnostics = `JSONL output:\n${jsonl}\nKimi log tail:\n${logTail}`;
+          const logPaths = [
+            ...fs.globSync(`${kimiHome}/sessions/*/*/logs/kimi-code.log`),
+            `${kimiHome}/logs/kimi-code.log`,
+          ].filter((path) => fs.existsSync(path));
+          let diagnostics = `JSONL output:\n${jsonl}`;
+          for (const logPath of logPaths) {
+            const logTail = fs.readFileSync(logPath, 'utf8').split('\n').slice(-300).join('\n');
+            diagnostics += `\nLog ${logPath}:\n${logTail}`;
+          }
           for (const secret of [process.env.KIMI_MODEL_API_KEY, process.env.AGENT_GITHUB_TOKEN, process.env.GITHUB_TOKEN]) {
             if (secret) diagnostics = diagnostics.split(secret).join('<REDACTED>');
           }
