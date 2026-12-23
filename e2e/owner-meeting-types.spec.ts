@@ -1,4 +1,12 @@
+import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+
+async function expectUpcomingMeetingsList(page: Page) {
+  const upcomingCard = page.getByRole('article').first()
+  await expect(
+    upcomingCard.or(page.getByText('Нет предстоящих встреч')),
+  ).toBeVisible()
+}
 
 test('владелец возвращается из типов встреч в кабинет по кнопке «Назад»', async ({
   appServer,
@@ -16,6 +24,7 @@ test('владелец возвращается из типов встреч в 
   await expect(
     page.getByRole('heading', { name: 'Защищённый раздел владельца' }),
   ).toBeVisible()
+  await expectUpcomingMeetingsList(page)
 
   await page
     .getByRole('button', { name: 'Активные типы встреч', exact: true })
@@ -29,6 +38,7 @@ test('владелец возвращается из типов встреч в 
   await expect(
     page.getByRole('heading', { name: 'Защищённый раздел владельца' }),
   ).toBeVisible()
+  await expectUpcomingMeetingsList(page)
   await expect(
     page.getByText(`Вошли как ${appServer.ownerLogin}`),
   ).toBeVisible()
@@ -40,6 +50,7 @@ test('владелец возвращается из типов встреч в 
   await expect(
     page.getByRole('heading', { name: 'Защищённый раздел владельца' }),
   ).toBeVisible()
+  await expectUpcomingMeetingsList(page)
   await expect(
     page.getByText(`Вошли как ${appServer.ownerLogin}`),
   ).toBeVisible()
