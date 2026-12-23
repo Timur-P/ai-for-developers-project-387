@@ -118,6 +118,18 @@ npm run test:e2e -- --trace on
 
 Результат находится в **Actions → PR Browser → конкретный run → Artifacts**, в артефакте `pr-browser-<номер PR>-<run ID>`. Он загружается также при failed run и содержит `summary.md`, `checked-sha.txt`, `metadata.txt`, `browser-tests.txt`, код результата и доступные Playwright trace/screenshots. Перед принятием результата нужно сравнить SHA в комментарии ревью, `summary.md` и `checked-sha.txt` с head SHA PR; локально его показывает `git rev-parse HEAD`. Номер PR и run ID в имени артефакта отличают текущий прогон от предыдущих версий.
 
+### Регулярный аудит приложения
+
+Workflow `.github/workflows/kimi-audit.yml` запускается ежедневно в **06:17 по Москве**: `cron: "17 6 * * *"`, `timezone: "Europe/Moscow"`. GitHub может задерживать schedule при высокой нагрузке, поэтому для сдачи используется ручной запуск: **Actions → Kimi Scheduled Audit → Run workflow**, ветка `main`. Параметр `demo=false` выполняет обычный аудит; `demo=true` использует неизменный искусственный отчёт `audit/fixtures/lighthouse-demo.json`, не обращается к приложению и создаёт только явно обозначенные учебные задачи с меткой `demo`.
+
+Для обычного запуска задайте `APP_URL` в **Settings → Secrets and variables → Actions → Variables**. Это публичный адрес проверяемого приложения. При отсутствии переменной подготовка завершается infra-ошибкой до вызова модели. Lighthouse `12.8.2` и LHCI `0.15.1` закреплены. Недоступность приложения записывается как «нет данных» и не трактуется как отсутствие дефектов.
+
+Права workflow: только `contents: read` и `issues: write`. `GITHUB_TOKEN` используется для Issues и комментариев, `KIMI_CODE_API_KEY` — для модели; `AGENT_GITHUB_TOKEN` не передаётся. Общий concurrency group `kimi-audit-${{ github.repository }}` с `cancel-in-progress: false` исключает параллельные аудиты репозитория.
+
+До вызова модели `.github/scripts/kimi-audit-report.mjs` нормализует находки. Реальный fingerprint вычисляется из приложения, нормализованного пути страницы и Lighthouse audit ID; score, время, run ID и другие меняющиеся значения в него не входят. Demo-находка имеет фиксированный `audit-demo-lcp-home-v1`. Workflow заранее сопоставляет fingerprint с открытыми и закрытыми Issues, а агент повторяет проверку перед созданием задачи. Повторная находка попадает в журнал со ссылкой на существующую задачу, но не создаёт дубль или одинаковый комментарий.
+
+Постоянный результат каждого запуска публикуется в одном Issue **«Журнал регулярных аудитов»** со стабильным скрытым маркером: дата, режим, итог, Actions run и ссылки на задачи. Полный Lighthouse JSON, summary, fingerprints и `agent-final.md` находятся в **Actions → Kimi Scheduled Audit → run → Artifacts**, артефакт `kimi-audit-<run ID>-<attempt>` хранится 30 дней. Сгенерированные файлы остаются в `RUNNER_TEMP` и не попадают в Git.
+
 ## Подключение MCP Render
 
 Конфигурация сервера находится в `.kimi-code/mcp.json`; секреты в репозитории не хранятся.

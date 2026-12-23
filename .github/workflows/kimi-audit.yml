@@ -1,0 +1,236 @@
+name: Kimi Scheduled Audit
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+      timezone: 'Europe/Moscow'
+  workflow_dispatch:
+    inputs:
+      demo:
+        description: Использовать явно обозначенный учебный отчёт
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: kimi-audit-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  KIMI_CODE_NO_AUTO_UPDATE: '1'
+  KIMI_DISABLE_TELEMETRY: '1'
+  DEMO: ${{ inputs.demo }}
+  REPOSITORY: ${{ github.repository }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  ARTIFACT_NAME: kimi-audit-${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  audit:
+    name: Collect and analyze Lighthouse findings
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Prepare audit directory
+        run: |
+          echo "AUDIT_DIR=$RUNNER_TEMP/kimi-audit" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/kimi-audit"
+          {
+            printf 'Repository: %s\n' "$REPOSITORY"
+            printf 'Run URL: %s\n' "$RUN_URL"
+            printf 'Artifact: %s\n' "$ARTIFACT_NAME"
+            printf 'Demo input: %s\n' "${DEMO:-false}"
+          } > "$RUNNER_TEMP/kimi-audit/run.txt"
+
+      - name: Resolve report source
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          set -euo pipefail
+          if [ "${DEMO:-false}" = 'true' ]; then
+            cp audit/fixtures/lighthouse-demo.json "$AUDIT_DIR/lighthouse.json"
+            echo 'AUDIT_MODE=demo' >> "$GITHUB_ENV"
+            echo 'Educational fixture: no APP_URL request will be made.' > "$AUDIT_DIR/source.txt"
+            exit 0
+          fi
+
+          echo 'AUDIT_MODE=real' >> "$GITHUB_ENV"
+          if [ -z "$APP_URL" ]; then
+            message='Infra error: repository variable APP_URL is not configured. Lighthouse and the model were not run.'
+            printf '%s\n' "$message" > "$AUDIT_DIR/infra-error.txt"
+            printf '# Регулярный аудит\n\nНет данных: не задан APP_URL. Модель не вызывалась.\n' > "$AUDIT_DIR/summary.md"
+            echo "$message" >&2
+            exit 1
+          fi
+          node -e 'const url = new URL(process.env.APP_URL); if (!["http:", "https:"].includes(url.protocol)) process.exit(1)'
+          printf 'Real Lighthouse collection from APP_URL origin: %s\n' "$(node -e 'process.stdout.write(new URL(process.env.APP_URL).origin)')" > "$AUDIT_DIR/source.txt"
+
+      - name: Install pinned audit tools
+        if: env.AUDIT_MODE == 'real'
+        run: |
+          npm ci
+          npm install --global lighthouse@12.8.2 @lhci/cli@0.15.1
+          lighthouse --version
+          lhci --version
+
+      - name: Install Chromium
+        if: env.AUDIT_MODE == 'real'
+        run: npx playwright install --with-deps chromium
+
+      - name: Collect Lighthouse report
+        if: env.AUDIT_MODE == 'real'
+        id: collect
+        continue-on-error: true
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          set -uo pipefail
+          export CHROME_PATH="$(node -e 'process.stdout.write(require("@playwright/test").chromium.executablePath())')"
+          set +e
+          lighthouse "$APP_URL" \
+            --output=json \
+            --output-path="$AUDIT_DIR/lighthouse.json" \
+            --chrome-flags='--headless --no-sandbox --disable-dev-shm-usage' \
+            --quiet 2> "$AUDIT_DIR/lighthouse-error.txt"
+          status=$?
+          set -e
+          printf '%s\n' "$status" > "$AUDIT_DIR/collection-exit-code.txt"
+          if [ "$status" -ne 0 ]; then
+            printf '\nNo data: application unavailable or Lighthouse collection failed. This does not prove absence of defects.\n' >> "$AUDIT_DIR/lighthouse-error.txt"
+          fi
+          exit "$status"
+
+      - name: Normalize findings and fingerprints
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: node .github/scripts/kimi-audit-report.mjs normalize "$AUDIT_DIR"
+
+      - name: Match existing Issues and prepare audit journal
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh issue list --repo "$REPOSITORY" --state all --limit 1000 \
+            --json number,title,body,url,state > "$AUDIT_DIR/issues-before.json"
+          node .github/scripts/kimi-audit-report.mjs match "$AUDIT_DIR"
+
+          if [ ! -f "$AUDIT_DIR/journal.json" ]; then
+            journal_url="$(gh issue create --repo "$REPOSITORY" \
+              --title 'Журнал регулярных аудитов' \
+              --body-file "$AUDIT_DIR/journal-body.md")"
+            journal_number="${journal_url##*/}"
+            gh issue view "$journal_number" --repo "$REPOSITORY" \
+              --json number,title,url,state > "$AUDIT_DIR/journal.json"
+          fi
+
+          if [ "$AUDIT_MODE" = 'demo' ]; then
+            gh label create demo --repo "$REPOSITORY" \
+              --description 'Явно обозначенные учебные задачи аудита' \
+              --color 0E8A16 --force
+          fi
+
+      - name: Install Kimi Code CLI
+        run: |
+          npm install --global @moonshot-ai/kimi-code@2.10.2
+          kimi --version
+
+      - name: Prepare isolated audit home
+        run: |
+          export KIMI_CODE_HOME="$RUNNER_TEMP/kimi-audit-home"
+          echo "KIMI_CODE_HOME=$KIMI_CODE_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$KIMI_CODE_HOME"
+          cp .github/kimi/audit-config.toml "$KIMI_CODE_HOME/config.toml"
+          kimi doctor config "$KIMI_CODE_HOME/config.toml"
+
+      - name: Run Kimi audit
+        env:
+          KIMI_MODEL_NAME: kimi-for-coding
+          KIMI_MODEL_PROVIDER_TYPE: kimi
+          KIMI_MODEL_BASE_URL: https://api.kimi.ai/coding/v1
+          KIMI_MODEL_API_KEY: ${{ secrets.KIMI_CODE_API_KEY }}
+          KIMI_MODEL_THINKING_EFFORT: high
+          KIMI_CODE_TRUST_WORKSPACE: '1'
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          export PROMPT_FILE="$AUDIT_DIR/prompt.txt"
+          export JSONL_FILE="$RUNNER_TEMP/kimi-audit-response.jsonl"
+          export RESPONSE_FILE="$AUDIT_DIR/agent-final.md"
+
+          node <<'NODE'
+          const fs = require('node:fs');
+          const prompt = [
+            'Ты выполняешь регулярный аудит приложения в GitHub Actions.',
+            `Репозиторий: ${process.env.REPOSITORY}`,
+            `Режим: ${process.env.AUDIT_MODE}`,
+            `Actions run: ${process.env.RUN_URL}`,
+            `Artifact: ${process.env.ARTIFACT_NAME}`,
+            '',
+            `Читай файлы в каталоге ${process.env.AUDIT_DIR}: normalized-report.json, fingerprints.json, summary.md, source.txt, journal.json и lighthouse.json, если он существует.`,
+            'Прочитай происхождение отчёта и fingerprint каждой находки. Сырые отчёты не запрашивай повторно у приложения.',
+            'Различай и явно формулируй три исхода: no_data (нет данных), no_findings (находок нет), findings (есть находки). Недоступность приложения не означает отсутствие дефектов.',
+            '',
+            'Разрешено читать локальные отчёты и использовать Bash только для gh issue list/view/search/create/comment. Не изменяй файлы приложения, не используй git, не создавай ветки, коммиты или PR.',
+            'Не запускай to-spec, to-tickets или implement-spec. Новая задача остаётся входящим обращением.',
+            'Не публикуй секреты. Все операции Issues выполняй с GH_TOKEN, который уже задан в окружении.',
+            '',
+            'Перед созданием задачи для каждой находки повторно проверь открытые и закрытые Issues через gh issue list --state all --search с точным скрытым маркером audit-fingerprint. Сверь также prepared existingIssue в normalized-report.json.',
+            'Если задача с точным fingerprint уже существует и новых сведений нет, не создавай дубль и не оставляй одинаковый комментарий. Новые сведения можно добавить отдельным содержательным комментарием.',
+            'Для новой находки создай отдельное Issue. В теле обязательно укажи скрытый маркер <!-- audit-fingerprint: <СТАБИЛЬНОЕ_ЗНАЧЕНИЕ> -->.',
+            'Issue должно содержать: проблему, предлагаемое действие, приложение и нормализованный путь страницы, происхождение отчёта, fingerprint, ссылку на Actions run и расположение полного artifact в разделе Artifacts этого run.',
+            'Краткая запись Issue должна быть самодостаточной; ссылка на временный artifact дополняет её.',
+            '',
+            'Для demo-находки название начинай с «Учебная задача», в начале текста явно укажи искусственное происхождение и поставь метку demo. Никогда не представляй её подтверждённым дефектом приложения.',
+            '',
+            'journal.json содержит единственное служебное Issue «Журнал регулярных аудитов». Не создавай второе такое Issue.',
+            'Добавь в журнал через gh issue comment отдельную краткую запись этого запуска: дату, режим real/demo, итог, ссылку на run и ссылку на каждую созданную или уже существующую задачу.',
+            'При повторе находки запиши в журнал существующую задачу. Записи журнала с разными run URL допустимы и не являются одинаковыми комментариями к задаче о проблеме.',
+            'При no_data запиши в журнал отсутствие данных без утверждения, что дефектов нет. При no_findings запиши отсутствие находок.',
+            '',
+            'Верни краткий Markdown-вывод с итогом, ссылкой на журнал и ссылками на задачи. Workflow сохранит его как agent-final.md в Actions artifact.',
+          ].join('\n');
+          fs.writeFileSync(process.env.PROMPT_FILE, prompt);
+          NODE
+
+          PROMPT="$(cat "$PROMPT_FILE")"
+          set +e
+          kimi -p "$PROMPT" --output-format stream-json > "$JSONL_FILE"
+          KIMI_EXIT_CODE=$?
+          set -e
+          if [ "$KIMI_EXIT_CODE" -ne 0 ]; then
+            node <<'NODE'
+          const fs = require('node:fs');
+          const jsonlPath = `${process.env.RUNNER_TEMP}/kimi-audit-response.jsonl`;
+          let diagnostics = fs.existsSync(jsonlPath) ? fs.readFileSync(jsonlPath, 'utf8') : 'JSONL output was not created.';
+          for (const secret of [process.env.KIMI_MODEL_API_KEY, process.env.GH_TOKEN]) {
+            if (secret) diagnostics = diagnostics.split(secret).join('<REDACTED>');
+          }
+          console.error(diagnostics.replace(/Bearer\s+\S+/gi, 'Bearer <REDACTED>'));
+          NODE
+            exit "$KIMI_EXIT_CODE"
+          fi
+
+          jq -rs '[.[] | select(.role == "assistant" and .content != null and (.tool_calls | not)) | .content] | last // empty' \
+            "$JSONL_FILE" > "$RESPONSE_FILE"
+          test -s "$RESPONSE_FILE"
+
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: ${{ runner.temp }}/kimi-audit/
+          retention-days: 30
+          if-no-files-found: warn

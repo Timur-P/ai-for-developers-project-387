@@ -1,0 +1,60 @@
+merge_all_available_skills = false
+telemetry = false
+
+[permission]
+dangerous_command_guard = true
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(**)"
+reason = "Scheduled audit must not modify application files"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(**)"
+reason = "Scheduled audit must not modify application files"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Bash(*git push*)"
+reason = "Scheduled audit does not create branches or commits"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Bash(*git commit*)"
+reason = "Scheduled audit does not create branches or commits"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Bash(*gh pr*)"
+reason = "Scheduled audit does not create pull requests"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(**/.env*)"
+reason = "Environment files may contain secrets"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(**/.ssh/**)"
+reason = "SSH credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(/etc/**)"
+reason = "System configuration is outside the audit context"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(/home/runner/.config/**)"
+reason = "User configuration may contain credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(/home/runner/.kimi-code/**)"
+reason = "Persistent Kimi sessions are outside scheduled audit"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(/home/runner/.npm/**)"
+reason = "npm cache and credentials are outside the audit context"
