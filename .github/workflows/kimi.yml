@@ -173,11 +173,11 @@ jobs:
                 }
                 let jobs;
                 try {
-                  jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+                  jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
                     owner: context.repo.owner,
                     repo: context.repo.repo,
                     run_id: Number(run.id),
-                    run_attempt: Number(run.run_attempt ?? 1),
+                    filter: 'latest',
                     per_page: 100,
                   });
                 } catch (error) {
