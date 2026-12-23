@@ -14,6 +14,10 @@ export function prRunName(prNumber) {
   return `kimi-pr#${positiveInteger(prNumber, 'prNumber')}`
 }
 
+export function canCountRunWithoutJobHistory(run) {
+  return run.conclusion === 'cancelled'
+}
+
 export function evaluatePrBudget({
   runs,
   prNumber,

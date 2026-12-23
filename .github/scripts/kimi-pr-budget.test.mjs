@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
-import { evaluatePrBudget, prRunName } from './kimi-pr-budget.mjs'
+import {
+  canCountRunWithoutJobHistory,
+  evaluatePrBudget,
+  prRunName,
+} from './kimi-pr-budget.mjs'
 
 const fixtures = JSON.parse(
   readFileSync(
@@ -104,4 +108,13 @@ test('each new PR number starts with an independent budget', () => {
   assert.equal(result.used, 1)
   assert.equal(result.remaining, 2)
   assert.equal(result.allowed, true)
+})
+
+test('a cancelled run remains countable when its job history is unavailable', () => {
+  assert.equal(canCountRunWithoutJobHistory({ conclusion: 'cancelled' }), true)
+})
+
+test('missing job history remains an error for non-cancelled runs', () => {
+  assert.equal(canCountRunWithoutJobHistory({ conclusion: 'success' }), false)
+  assert.equal(canCountRunWithoutJobHistory({ conclusion: 'failure' }), false)
 })

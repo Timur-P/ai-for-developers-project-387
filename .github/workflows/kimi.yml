@@ -144,7 +144,7 @@ jobs:
             try {
               const { pathToFileURL } = require('node:url');
               const modulePath = `${process.env.GITHUB_WORKSPACE}/.github/scripts/kimi-pr-budget.mjs`;
-              const { evaluatePrBudget, prRunName } = await import(pathToFileURL(modulePath).href);
+              const { canCountRunWithoutJobHistory, evaluatePrBudget, prRunName } = await import(pathToFileURL(modulePath).href);
               const expectedName = prRunName(Number(process.env.OBJECT_NUMBER));
               const candidates = new Map();
               for (const event of ['issue_comment', 'pull_request_review_comment']) {
@@ -171,13 +171,23 @@ jobs:
                   runs.push(run);
                   continue;
                 }
-                const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  run_id: Number(run.id),
-                  run_attempt: Number(run.run_attempt ?? 1),
-                  per_page: 100,
-                });
+                let jobs;
+                try {
+                  jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    run_id: Number(run.id),
+                    run_attempt: Number(run.run_attempt ?? 1),
+                    per_page: 100,
+                  });
+                } catch (error) {
+                  if (error.status === 404 && canCountRunWithoutJobHistory(run)) {
+                    core.info(`Run ${run.id} attempt ${run.run_attempt ?? 1} is cancelled and its job history is unavailable; counting the attempt conservatively.`);
+                    runs.push(run);
+                    continue;
+                  }
+                  throw new Error(`Run ${run.id} attempt ${run.run_attempt ?? 1} history failed: ${error.message}`, { cause: error });
+                }
                 const preflightJob = jobs.find((job) => job.name === 'Authorize request and enforce PR budget');
                 const checkoutStep = preflightJob?.steps?.find((step) => step.name === 'Checkout trusted budget script');
                 const admitted = checkoutStep
@@ -460,7 +470,7 @@ jobs:
     permissions:
       issues: write
       actions: read
-      pull-requests: read
+      pull-requests: write
     steps:
       - name: Publish limit or failure report
         uses: actions/github-script@v7
