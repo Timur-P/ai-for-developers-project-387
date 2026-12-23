@@ -35,6 +35,7 @@ interface GuestValues {
   phone: string
   email: string
   comment: string
+  topic: string
 }
 
 interface PendingBooking {
@@ -127,6 +128,7 @@ export default function BookingPage({
     phone: pendingBooking?.input.guest.phone ?? '',
     email: pendingBooking?.input.guest.email ?? '',
     comment: pendingBooking?.input.guest.comment ?? '',
+    topic: pendingBooking?.input.guest.topic ?? '',
   })
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [submitting, setSubmitting] = useState(false)
@@ -246,6 +248,7 @@ export default function BookingPage({
           phone: guest.phone,
           email: guest.email || null,
           comment: guest.comment || null,
+          topic: guest.topic || null,
         },
       },
     }
@@ -554,6 +557,14 @@ export default function BookingPage({
                 helperText={fieldErrors['guest.comment']}
                 onChange={(event) => updateGuest('comment', event.target.value)}
               />
+              <TextField
+                label="Тема звонка"
+                placeholder="О чём хотите поговорить?"
+                value={guest.topic}
+                error={Boolean(fieldErrors['guest.topic'])}
+                helperText={fieldErrors['guest.topic']}
+                onChange={(event) => updateGuest('topic', event.target.value)}
+              />
               <Stack direction="row" spacing={2}>
                 <Button onClick={() => changeStep(0)}>Назад</Button>
                 <Button variant="contained" onClick={() => changeStep(2)}>
@@ -585,6 +596,7 @@ export default function BookingPage({
               <Typography>{guest.name}</Typography>
               <Typography>{guest.phone}</Typography>
               {guest.email && <Typography>{guest.email}</Typography>}
+              {guest.topic && <Typography>{guest.topic}</Typography>}
               {guest.comment && <Typography>{guest.comment}</Typography>}
               <Typography color="text.secondary">
                 Часовой пояс устройства: {availability.timeZone}
