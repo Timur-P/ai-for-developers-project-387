@@ -222,6 +222,90 @@ describe('POST /api/bookings', () => {
     expect(keyConflict.json().error.code).toBe('IDEMPOTENCY_KEY_CONFLICT')
   })
 
+  it('сохраняет тему звонка, обрезает пробелы и хранит пробелы как отсутствие темы', async () => {
+    const withTopic = await app.inject({
+      method: 'POST',
+      url: '/api/bookings',
+      headers: { 'Idempotency-Key': 'topic-1' },
+      payload: {
+        ...payload,
+        guest: { ...payload.guest, topic: '  Обсудить план  ' },
+      },
+    })
+    expect(withTopic.statusCode).toBe(201)
+
+    const blankTopic = await app.inject({
+      method: 'POST',
+      url: '/api/bookings',
+      headers: { 'Idempotency-Key': 'topic-2' },
+      payload: {
+        ...payload,
+        startAt: '2027-01-01T10:00:00.000Z',
+        guest: { ...payload.guest, topic: '   ' },
+      },
+    })
+    expect(blankTopic.statusCode).toBe(201)
+
+    const database = openDatabase(databasePath)
+    const topics = database
+      .prepare('SELECT guest_topic FROM bookings ORDER BY starts_at')
+      .all() as { guest_topic: string | null }[]
+    database.close()
+    expect(topics).toEqual([
+      { guest_topic: 'Обсудить план' },
+      { guest_topic: null },
+    ])
+  })
+
+  it('отклоняет тему длиннее 200 символов с ошибкой поля guest.topic', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/bookings',
+      headers: { 'Idempotency-Key': 'topic-too-long' },
+      payload: {
+        ...payload,
+        guest: { ...payload.guest, topic: 'т'.repeat(201) },
+      },
+    })
+
+    expect(response.statusCode).toBe(422)
+    expect(response.json()).toEqual({
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Проверьте данные гостя',
+        fieldErrors: [
+          {
+            field: 'guest.topic',
+            message: 'Тема звонка не должна превышать 200 символов',
+          },
+        ],
+      },
+    })
+  })
+
+  it('отклоняет конфликтующее время независимо от темы', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/bookings',
+      headers: { 'Idempotency-Key': 'topic-conflict-first' },
+      payload: { ...payload, guest: { ...payload.guest, topic: 'Первая тема' } },
+    })
+    expect(created.statusCode).toBe(201)
+
+    const conflict = await app.inject({
+      method: 'POST',
+      url: '/api/bookings',
+      headers: { 'Idempotency-Key': 'topic-conflict-second' },
+      payload: {
+        ...payload,
+        startAt: '2027-01-01T09:15:00.000Z',
+        guest: { ...payload.guest, topic: 'Вторая тема' },
+      },
+    })
+    expect(conflict.statusCode).toBe(409)
+    expect(conflict.json().error.code).toBe('SLOT_CONFLICT')
+  })
+
   it('ограничивает частоту создания по IP и возвращает Retry-After', async () => {
     for (let index = 0; index < 30; index += 1) {
       const response = await app.inject({
