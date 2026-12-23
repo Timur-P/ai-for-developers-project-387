@@ -130,6 +130,15 @@ Workflow `.github/workflows/kimi-audit.yml` запускается ежедне�
 
 Постоянный результат каждого запуска публикуется в одном Issue **«Журнал регулярных аудитов»** со стабильным скрытым маркером: дата, режим, итог, Actions run и ссылки на задачи. Полный Lighthouse JSON, summary, fingerprints и `agent-final.md` находятся в **Actions → Kimi Scheduled Audit → run → Artifacts**, артефакт `kimi-audit-<run ID>-<attempt>` хранится 30 дней. Сгенерированные файлы остаются в `RUNNER_TEMP` и не попадают в Git.
 
+#### Фактические результаты demo-проверки
+
+- Первый запуск: [Actions run 51435788620](https://github.com/Timur-P/ai-for-developers-project-387/actions/runs/51435788620) — успешно создана учебная задача [#17](https://github.com/Timur-P/ai-for-developers-project-387/issues/17).
+- Повторный запуск: [Actions run 51436679911](https://github.com/Timur-P/ai-for-developers-project-387/actions/runs/51436679911) — успешно обработана та же demo-находка.
+- Созданная учебная задача: [#17 «Учебная задача: LCP главной страницы (demo)»](https://github.com/Timur-P/ai-for-developers-project-387/issues/17).
+- Журнал аудитов: [#16 «Журнал регулярных аудитов»](https://github.com/Timur-P/ai-for-developers-project-387/issues/16).
+
+Внутри первого прогона исходный отчёт и вывод агента находятся в **Artifacts → `kimi-audit-51435788620-1`**: `lighthouse.json` — исходный учебный Lighthouse-отчёт, `agent-final.md` — финальный вывод агента. Повторный запуск нашёл существующую задачу #17 по fingerprint `audit-demo-lcp-home-v1`, не создал дубль и не добавил одинаковый комментарий; ссылка на существующую задачу записана в журнал #16.
+
 ## Подключение MCP Render
 
 Конфигурация сервера находится в `.kimi-code/mcp.json`; секреты в репозитории не хранятся.
