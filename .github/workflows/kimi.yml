@@ -211,15 +211,14 @@ jobs:
             console.error('Kimi diagnostic log was not created.');
             process.exit(0);
           }
-          let lines = fs.readFileSync(logPath, 'utf8')
-            .split('\n')
-            .filter((line) => /error|failed|failure|exception|status|model/i.test(line))
-            .slice(-60)
-            .join('\n');
+          const jsonlPath = `${process.env.RUNNER_TEMP}/kimi-response.jsonl`;
+          const jsonl = fs.existsSync(jsonlPath) ? fs.readFileSync(jsonlPath, 'utf8') : 'JSONL output was not created.';
+          const logTail = fs.readFileSync(logPath, 'utf8').split('\n').slice(-120).join('\n');
+          let diagnostics = `JSONL output:\n${jsonl}\nKimi log tail:\n${logTail}`;
           for (const secret of [process.env.KIMI_MODEL_API_KEY, process.env.AGENT_GITHUB_TOKEN, process.env.GITHUB_TOKEN]) {
-            if (secret) lines = lines.split(secret).join('<REDACTED>');
+            if (secret) diagnostics = diagnostics.split(secret).join('<REDACTED>');
           }
-          console.error(lines.replace(/Bearer\s+\S+/gi, 'Bearer <REDACTED>') || 'No error details found in the Kimi log.');
+          console.error(diagnostics.replace(/Bearer\s+\S+/gi, 'Bearer <REDACTED>'));
           NODE
             exit "$KIMI_EXIT_CODE"
           fi
