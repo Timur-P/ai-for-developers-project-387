@@ -288,7 +288,10 @@ describe('POST /api/bookings', () => {
       method: 'POST',
       url: '/api/bookings',
       headers: { 'Idempotency-Key': 'topic-conflict-first' },
-      payload: { ...payload, guest: { ...payload.guest, topic: 'Первая тема' } },
+      payload: {
+        ...payload,
+        guest: { ...payload.guest, topic: 'Первая тема' },
+      },
     })
     expect(created.statusCode).toBe(201)
 
