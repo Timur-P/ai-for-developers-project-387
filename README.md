@@ -69,6 +69,16 @@ Workflow `.github/workflows/kimi.yml` использует **Kimi Code CLI вм�
 
 Запуск разрешён только логину `Timur-P`. Боты, ответы агента и комментарии без команды игнорируются; редактирование комментария не создаёт повторный запуск. Отдельный preflight без `KIMI_CODE_API_KEY` и PAT определяет тип объекта и отклоняет PR из fork до checkout с `AGENT_GITHUB_TOKEN` и до вызова модели. Для agent job действуют timeout 15 минут и concurrency с отменой предыдущего запуска по паре «репозиторий + номер Issue/PR».
 
+### Лимит интерактивных запросов в Pull Request
+
+На один PR допускаются **3 запроса** человека `Timur-P`: команды `/oc` и `/opencode` в `issue_comment` на PR и `pull_request_review_comment`. Обычные Issues и независимое авторевью `kimi-review.yml` этот бюджет не расходуют. Новый PR получает отдельный бюджет по своему номеру.
+
+Попытка — это `run_attempt` текущего `kimi.yml`. Для каждого run с меткой `kimi-pr#<номер>` учитывается максимальный `run_attempt`, включая текущий запуск. Отменённые, timed out и завершившиеся ошибкой попытки тоже считаются. Re-run увеличивает `run_attempt`, поэтому повторное выполнение расходует бюджет и не позволяет обойти лимит. Источник истины — история Actions и шаги авторизации, доступные только для чтения через `GITHUB_TOKEN`; редактируемые комментарии PR и меняющийся head SHA идентификатором бюджета не являются. `AGENT_GITHUB_TOKEN` не получает права Actions.
+
+После исчерпания лимита модель и checkout с PAT не запускаются. Отдельный job без модели публикует `reason: limit_exhausted`, актуальный head SHA, ссылку на текущий Actions run и статус «нужен человек». Сбои завершаются отчётами `timeout` (отдельный вызов ограничен 10 минутами), `infra` или `agent_failed`; каждый отчёт содержит SHA и ссылку на логи соответствующей попытки.
+
+Алгоритм находится в `.github/scripts/kimi-pr-budget.mjs`; фикстурные unit-тесты запускаются командой `npm run test:kimi-pr-budget` и входят в `npm run check`.
+
 Необходимые GitHub Actions Secrets:
 
 - `KIMI_CODE_API_KEY` — ключ Kimi Code API, созданный в [Kimi Code Console](https://www.kimi.ai/code/console);
@@ -85,6 +95,28 @@ Workflow `.github/workflows/kimi-triage.yml` выполняет предвари
 Для job установлен timeout 10 минут. Concurrency действует по паре «репозиторий + номер Issue», поэтому разборы разных Issues не блокируют друг друга. Workflow имеет только права `contents: read` и `issues: write`; используются автоматический `GITHUB_TOKEN` и секрет `KIMI_CODE_API_KEY`.
 
 Результат появляется одним комментарием в новом Issue. Журнал и ошибки запуска доступны в **Actions → Kimi Issue Triage** (workflow `kimi-triage`). Автотриаж изучает существующую функциональность, задаёт конкретные вопросы и предлагает следующий шаг. Спецификацию, декомпозицию на тикеты и реализацию человек запускает отдельно через `/oc`, например `/oc to-spec по этому Issue`, и обсуждает результат до начала реализации.
+
+### Независимое ревью Pull Requests
+
+Шаблон `.github/pull_request_template.md` связывает PR с исходным обращением, спецификацией, тикетами и комментарием согласования, а также требует результаты проверок, сценарии, анализ риска и план отката. Обязательные критерии календаря и формат подтверждённых замечаний зафиксированы в `REVIEW.md`.
+
+Workflow `.github/workflows/kimi-review.yml` запускается на `pull_request` при `opened`, `synchronize`, `reopened` и `ready_for_review`. Draft PR пропускаются. Проверяются только PR авторства `Timur-P`, head repository которых совпадает с текущим репозиторием; fork не получает секрет модели. Действуют timeout 20 минут и concurrency по номеру PR с отменой устаревшего ревью. Права: `contents: read`, `issues: read`, `actions: read`, `checks: read`, `statuses: read`, `pull-requests: write`.
+
+Checkout выполняется на `github.event.pull_request.head.sha`. Workflow сохраняет фактический `git rev-parse HEAD`, собирает описание и diff PR, комментарии, связанные тикеты, исходное обращение, спецификацию, согласование и результаты CI. Новая изолированная сессия Kimi использует `.github/kimi/review-config.toml`: `Bash`, `Write` и `Edit` запрещены. `AGENT_GITHUB_TOKEN` не передаётся. Ревью публикуется одним комментарием в PR через `GITHUB_TOKEN`; журнал находится в **Actions → Kimi PR Review**.
+
+### Браузерная проверка Pull Requests
+
+Workflow `.github/workflows/pr-browser.yml` запускается на тех же событиях и с теми же ограничениями доверенного PR. Ему нужен только `contents: read`; модель и секреты Kimi/PAT не используются. Команды проверки:
+
+```bash
+npm ci
+npx playwright install --with-deps chromium
+npm run test:e2e -- --trace on
+```
+
+Последняя команда выполняет production-сборку и запускает существующие Playwright-сценарии в Chromium против настоящего backend с изолированной файловой SQLite. Trace включается и для успешных сценариев. Облачный деплой не выполняется.
+
+Результат находится в **Actions → PR Browser → конкретный run → Artifacts**, в артефакте `pr-browser-<номер PR>-<run ID>`. Он загружается также при failed run и содержит `summary.md`, `checked-sha.txt`, `metadata.txt`, `browser-tests.txt`, код результата и доступные Playwright trace/screenshots. Перед принятием результата нужно сравнить SHA в комментарии ревью, `summary.md` и `checked-sha.txt` с head SHA PR; локально его показывает `git rev-parse HEAD`. Номер PR и run ID в имени артефакта отличают текущий прогон от предыдущих версий.
 
 ## Подключение MCP Render
 

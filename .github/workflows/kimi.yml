@@ -6,26 +6,34 @@ on:
   pull_request_review_comment:
     types: [created]
 
+run-name: ${{ github.event_name == 'pull_request_review_comment' && format('kimi-pr#{0}', github.event.pull_request.number) || github.event.issue.pull_request != null && format('kimi-pr#{0}', github.event.issue.number) || format('kimi-issue#{0}', github.event.issue.number) }}
+
 concurrency:
   group: kimi-${{ github.repository }}-${{ github.event.issue.number || github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   preflight:
-    name: Authorize request and inspect PR
+    name: Authorize request and enforce PR budget
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       issues: read
+      actions: read
       pull-requests: read
     outputs:
-      allowed: ${{ steps.evaluate.outputs.allowed }}
+      allowed: ${{ steps.budget.outputs.allowed }}
       number: ${{ steps.evaluate.outputs.number }}
       kind: ${{ steps.evaluate.outputs.kind }}
       ref: ${{ steps.evaluate.outputs.ref }}
       command: ${{ steps.evaluate.outputs.command }}
       request: ${{ steps.evaluate.outputs.request }}
+      reportable: ${{ steps.evaluate.outputs.reportable }}
+      reason: ${{ steps.budget.outputs.reason || steps.classify.outputs.reason }}
+      sha: ${{ steps.evaluate.outputs.sha }}
+      used: ${{ steps.budget.outputs.used || '0' }}
+      limit: ${{ steps.budget.outputs.limit || '3' }}
     steps:
       - name: Evaluate comment
         id: evaluate
@@ -51,6 +59,8 @@ jobs:
             core.setOutput('ref', '');
             core.setOutput('command', match ? `/${match[1]}` : '');
             core.setOutput('request', match?.[2]?.trim() ?? '');
+            core.setOutput('reportable', 'false');
+            core.setOutput('sha', 'n/a');
 
             if (!comment || (!isIssueComment && !isReviewComment)) {
               core.info('Unsupported event payload.');
@@ -89,12 +99,124 @@ jobs:
               }
               core.setOutput('kind', 'pull_request');
               core.setOutput('ref', `refs/pull/${number}/head`);
+              core.setOutput('sha', pullRequest.head.sha);
             } else {
               core.setOutput('kind', 'issue');
             }
 
+            core.setOutput('reportable', 'true');
             core.setOutput('allowed', 'true');
             core.info(`Authorized Kimi request for ${isPullRequest ? 'PR' : 'issue'} #${number}.`);
+
+      - name: Checkout trusted budget script
+        id: budget_checkout
+        if: steps.evaluate.outputs.allowed == 'true'
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
+
+      - name: Count PR attempts
+        id: budget
+        if: steps.evaluate.outputs.allowed == 'true' && steps.budget_checkout.outcome == 'success'
+        uses: actions/github-script@v7
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVALUATED_ALLOWED: ${{ steps.evaluate.outputs.allowed }}
+          OBJECT_KIND: ${{ steps.evaluate.outputs.kind }}
+          OBJECT_NUMBER: ${{ steps.evaluate.outputs.number }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+          CURRENT_RUN_ATTEMPT: ${{ github.run_attempt }}
+          PR_BUDGET_LIMIT: '3'
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            core.setOutput('allowed', 'false');
+            core.setOutput('used', '0');
+            core.setOutput('limit', process.env.PR_BUDGET_LIMIT);
+
+            if (process.env.OBJECT_KIND !== 'pull_request') {
+              core.setOutput('allowed', process.env.EVALUATED_ALLOWED);
+              core.info('Ordinary Issues do not use the PR budget.');
+              return;
+            }
+
+            try {
+              const { pathToFileURL } = require('node:url');
+              const modulePath = `${process.env.GITHUB_WORKSPACE}/.github/scripts/kimi-pr-budget.mjs`;
+              const { evaluatePrBudget, prRunName } = await import(pathToFileURL(modulePath).href);
+              const expectedName = prRunName(Number(process.env.OBJECT_NUMBER));
+              const candidates = new Map();
+              for (const event of ['issue_comment', 'pull_request_review_comment']) {
+                const eventRuns = await github.paginate(github.rest.actions.listWorkflowRuns, {
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  workflow_id: 'kimi.yml',
+                  event,
+                  per_page: 100,
+                });
+                for (const run of eventRuns) {
+                  if (run.name !== expectedName) continue;
+                  const id = String(run.id);
+                  const previous = candidates.get(id);
+                  if (!previous || Number(run.run_attempt ?? 1) > Number(previous.run_attempt ?? 1)) {
+                    candidates.set(id, run);
+                  }
+                }
+              }
+
+              const runs = [];
+              for (const run of candidates.values()) {
+                if (String(run.id) === process.env.CURRENT_RUN_ID) {
+                  runs.push(run);
+                  continue;
+                }
+                const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  run_id: Number(run.id),
+                  run_attempt: Number(run.run_attempt ?? 1),
+                  per_page: 100,
+                });
+                const preflightJob = jobs.find((job) => job.name === 'Authorize request and enforce PR budget');
+                const checkoutStep = preflightJob?.steps?.find((step) => step.name === 'Checkout trusted budget script');
+                const admitted = checkoutStep
+                  ? checkoutStep.conclusion !== 'skipped'
+                  : Boolean(preflightJob && preflightJob.conclusion !== 'success');
+                if (admitted) {
+                  runs.push(run);
+                } else {
+                  core.info(`Run ${run.id} attempt ${run.run_attempt ?? 1} was not an authorized human command.`);
+                }
+              }
+              const budget = evaluatePrBudget({
+                runs,
+                prNumber: Number(process.env.OBJECT_NUMBER),
+                currentRunId: process.env.CURRENT_RUN_ID,
+                currentRunAttempt: process.env.CURRENT_RUN_ATTEMPT,
+                limit: Number(process.env.PR_BUDGET_LIMIT),
+              });
+              core.setOutput('used', String(budget.used));
+              core.setOutput('limit', String(budget.limit));
+              core.info(`PR #${process.env.OBJECT_NUMBER}: ${budget.used}/${budget.limit} attempts, including the current attempt.`);
+              if (!budget.allowed) {
+                core.setOutput('reason', budget.reason);
+                core.warning(`PR #${process.env.OBJECT_NUMBER} exhausted its interactive Kimi budget.`);
+                return;
+              }
+              core.setOutput('allowed', 'true');
+            } catch (error) {
+              core.error(`PR budget check failed: ${error.message}`);
+              core.setOutput('reason', 'infra');
+            }
+
+      - name: Classify preflight tooling failure
+        id: classify
+        if: always() && steps.evaluate.outputs.allowed == 'true'
+        run: |
+          if [ "${{ steps.budget_checkout.outcome }}" = 'failure' ] || [ "${{ steps.budget.outcome }}" = 'failure' ]; then
+            echo 'reason=infra' >> "$GITHUB_OUTPUT"
+          fi
 
   agent:
     name: Run Kimi Code CLI
@@ -102,6 +224,9 @@ jobs:
     if: needs.preflight.outputs.allowed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      started_at: ${{ steps.init.outputs.started_at }}
+      reason: ${{ steps.classify.outputs.reason }}
     permissions:
       contents: read
       issues: write
@@ -110,7 +235,22 @@ jobs:
       KIMI_CODE_NO_AUTO_UPDATE: '1'
       KIMI_DISABLE_TELEMETRY: '1'
     steps:
+      - name: Initialize agent attempt
+        id: init
+        run: echo "started_at=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+      - name: Validate model API key
+        id: validate_key
+        env:
+          KIMI_MODEL_API_KEY: ${{ secrets.KIMI_CODE_API_KEY }}
+        run: |
+          if [ -z "$KIMI_MODEL_API_KEY" ]; then
+            echo 'KIMI_CODE_API_KEY is not configured.' >&2
+            exit 1
+          fi
+
       - name: Checkout repository
+        id: checkout
         uses: actions/checkout@v4
         with:
           token: ${{ secrets.AGENT_GITHUB_TOKEN }}
@@ -119,16 +259,19 @@ jobs:
           persist-credentials: true
 
       - name: Setup Node.js
+        id: setup_node
         uses: actions/setup-node@v4
         with:
           node-version: '24'
 
       - name: Install Kimi Code CLI
+        id: install_cli
         run: |
           npm install --global @moonshot-ai/kimi-code@2.10.2
           kimi --version
 
       - name: Install Matt Pocock skills
+        id: install_skills
         run: |
           npx --yes skills@latest add mattpocock/skills --skill '*' --agent opencode --global --yes
           for skill in to-spec to-tickets implement-spec; do
@@ -136,6 +279,7 @@ jobs:
           done
 
       - name: Prepare isolated Kimi home
+        id: prepare_home
         run: |
           export KIMI_CODE_HOME="$RUNNER_TEMP/kimi-code-home"
           echo "KIMI_CODE_HOME=$KIMI_CODE_HOME" >> "$GITHUB_ENV"
@@ -144,11 +288,13 @@ jobs:
           kimi doctor config "$KIMI_CODE_HOME/config.toml"
 
       - name: Configure git identity
+        id: configure_git
         run: |
           git config user.name kimi-agent
           git config user.email kimi-agent@users.noreply.github.com
 
       - name: Run Kimi
+        id: run
         env:
           KIMI_MODEL_NAME: kimi-for-coding
           KIMI_MODEL_PROVIDER_TYPE: kimi
@@ -201,8 +347,10 @@ jobs:
 
           PROMPT="$(cat "$PROMPT_FILE")"
           set +e
-          kimi -p "$PROMPT" --output-format stream-json > "$JSONL_FILE"
+          timeout --signal=TERM --kill-after=30s 10m \
+            kimi -p "$PROMPT" --output-format stream-json > "$JSONL_FILE"
           KIMI_EXIT_CODE=$?
+          printf '%s\n' "$KIMI_EXIT_CODE" > "$RUNNER_TEMP/kimi-exit-code.txt"
           set -e
           if [ "$KIMI_EXIT_CODE" -ne 0 ]; then
             node <<'NODE'
@@ -232,6 +380,7 @@ jobs:
           test -s "$RESPONSE_FILE"
 
       - name: Publish final response
+        id: publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
@@ -244,3 +393,137 @@ jobs:
             cat "$RESPONSE_FILE"
           } > "$COMMENT_FILE"
           gh issue comment "$ISSUE_NUMBER" --repo "$REPOSITORY" --body-file "$COMMENT_FILE"
+
+      - name: Classify agent outcome
+        id: classify
+        if: always()
+        env:
+          VALIDATE_KEY_OUTCOME: ${{ steps.validate_key.outcome }}
+          INFRA_OUTCOMES: ${{ steps.checkout.outcome }} ${{ steps.setup_node.outcome }} ${{ steps.install_cli.outcome }} ${{ steps.install_skills.outcome }} ${{ steps.prepare_home.outcome }} ${{ steps.configure_git.outcome }}
+          RUN_OUTCOME: ${{ steps.run.outcome }}
+          PUBLISH_OUTCOME: ${{ steps.publish.outcome }}
+        run: |
+          reason=''
+          if [ "$VALIDATE_KEY_OUTCOME" = 'failure' ]; then
+            reason='infra'
+          elif [[ " $INFRA_OUTCOMES " == *' failure '* ]]; then
+            reason='infra'
+          elif [ "$RUN_OUTCOME" = 'failure' ]; then
+            exit_code=''
+            if [ -f "$RUNNER_TEMP/kimi-exit-code.txt" ]; then
+              exit_code="$(cat "$RUNNER_TEMP/kimi-exit-code.txt")"
+            fi
+            if [ "$exit_code" = '124' ] || [ "$exit_code" = '137' ]; then
+              reason='timeout'
+            else
+              reason='agent_failed'
+            fi
+          elif [ "$PUBLISH_OUTCOME" = 'failure' ]; then
+            reason='agent_failed'
+          fi
+          if [ -n "$reason" ]; then
+            echo "reason=$reason" >> "$GITHUB_OUTPUT"
+          fi
+
+  report:
+    name: Publish controlled Kimi outcome
+    needs: [preflight, agent]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      actions: read
+      pull-requests: read
+    steps:
+      - name: Publish limit or failure report
+        uses: actions/github-script@v7
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPORTABLE: ${{ needs.preflight.outputs.reportable }}
+          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+          PREFLIGHT_REASON: ${{ needs.preflight.outputs.reason }}
+          AGENT_RESULT: ${{ needs.agent.result }}
+          AGENT_REASON: ${{ needs.agent.outputs.reason }}
+          AGENT_STARTED_AT: ${{ needs.agent.outputs.started_at }}
+          OBJECT_KIND: ${{ needs.preflight.outputs.kind }}
+          OBJECT_NUMBER: ${{ needs.preflight.outputs.number }}
+          PR_SHA: ${{ needs.preflight.outputs.sha }}
+          BUDGET_USED: ${{ needs.preflight.outputs.used }}
+          BUDGET_LIMIT: ${{ needs.preflight.outputs.limit }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            if (process.env.REPORTABLE !== 'true') {
+              core.info('No authorized interactive request to report.');
+              return;
+            }
+
+            let reason = process.env.PREFLIGHT_REASON || process.env.AGENT_REASON || '';
+            if (!reason && process.env.PREFLIGHT_RESULT !== 'success') {
+              reason = 'infra';
+            }
+            if (!reason && process.env.AGENT_RESULT === 'success') {
+              core.info('Kimi completed successfully; no outcome report is needed.');
+              return;
+            }
+            if (!reason && ['failure', 'cancelled'].includes(process.env.AGENT_RESULT)) {
+              const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: Number(context.runId),
+                run_attempt: Number(process.env.RUN_ATTEMPT),
+                per_page: 100,
+              });
+              const agentJob = jobs.find((job) => job.name === 'Run Kimi Code CLI');
+              const timedOut = [agentJob, ...(agentJob?.steps ?? [])]
+                .some((item) => item?.conclusion === 'timed_out');
+              const startedAt = Number(process.env.AGENT_STARTED_AT);
+              const elapsed = startedAt > 0 ? Math.floor(Date.now() / 1000) - startedAt : 0;
+              reason = timedOut || elapsed >= 14 * 60 ? 'timeout' : 'agent_failed';
+            }
+            if (!reason) reason = 'infra';
+
+            let sha = process.env.PR_SHA || 'n/a';
+            if (process.env.OBJECT_KIND === 'pull_request') {
+              try {
+                const pullRequest = (await github.rest.pulls.get({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: Number(process.env.OBJECT_NUMBER),
+                })).data;
+                sha = pullRequest.head.sha;
+              } catch (error) {
+                core.warning(`Unable to refresh PR head SHA: ${error.message}`);
+              }
+            }
+
+            const explanations = {
+              limit_exhausted: 'Лимит 3 допущенных запросов на PR исчерпан. Автоматическое продолжение правок не выполняется.',
+              timeout: 'Вызов Kimi превысил отведённое время и был остановлен.',
+              infra: 'Не удалось подготовить инфраструктуру или проверить бюджет запуска.',
+              agent_failed: 'Kimi завершился с ошибкой; автоматическое продолжение правок не выполняется.',
+            };
+            const logUrl = `${process.env.RUN_URL}/attempts/${process.env.RUN_ATTEMPT}`;
+            const lines = [
+              '<!-- kimi-agent-outcome -->',
+              '',
+              `reason: ${reason}`,
+              'статус: нужен человек',
+              `SHA: ${sha}`,
+              `Actions run: ${process.env.RUN_URL}`,
+              `Логи попытки ${process.env.RUN_ATTEMPT}: ${logUrl}`,
+            ];
+            if (process.env.OBJECT_KIND === 'pull_request') {
+              lines.push(`Использовано попыток PR: ${process.env.BUDGET_USED}/${process.env.BUDGET_LIMIT}`);
+            }
+            lines.push('', explanations[reason] ?? explanations.agent_failed);
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: Number(process.env.OBJECT_NUMBER),
+              body: lines.join('\n'),
+            });
+            core.info(`Published ${reason} report with SHA ${sha}.`);

@@ -1,0 +1,50 @@
+merge_all_available_skills = false
+telemetry = false
+
+[permission]
+dangerous_command_guard = true
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Bash(**)"
+reason = "Independent review uses only workflow-prepared context"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(**)"
+reason = "Independent review is read-only"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(**)"
+reason = "Independent review is read-only"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(**/.env*)"
+reason = "Environment files may contain secrets"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(**/.ssh/**)"
+reason = "SSH credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(/etc/**)"
+reason = "System configuration is outside the review context"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(/home/runner/.config/**)"
+reason = "User configuration may contain credentials"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(/home/runner/.kimi-code/**)"
+reason = "Persistent Kimi sessions are outside independent review"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(/home/runner/.npm/**)"
+reason = "npm cache and credentials are outside the review context"

@@ -19,11 +19,12 @@
     "build:server": "npm run build -w backend",
     "build": "npm run openapi:generate && npm run build -w frontend && npm run build:server",
     "test": "npm run test -w frontend && npm run test -w backend",
+    "test:kimi-pr-budget": "node --test .github/scripts/kimi-pr-budget.test.mjs",
     "test:e2e": "npm run build && playwright test",
     "test:docker": "bash scripts/docker-smoke.sh",
     "test:race": "npm run test:race -w backend",
     "test:watch": "vitest",
-    "check": "npm run lint && npm run typecheck && npm run test"
+    "check": "npm run lint && npm run typecheck && npm run test:kimi-pr-budget && npm run test"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
