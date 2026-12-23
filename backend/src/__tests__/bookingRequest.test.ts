@@ -14,7 +14,7 @@ const request = {
 describe('createBookingRequestHash', () => {
   it('вычисляет известный SHA-256 по канонической нормализованной структуре', () => {
     expect(createBookingRequestHash(request)).toBe(
-      '0f8ee466035e1e99788ae728b2668c39c9fb02022b8ad2604d7e7163eba29d90',
+      '2f7089c7cdf031b77d41bf8f228f51a11530c24801dee4bc7e5e09e1077d58cb',
     )
   })
 

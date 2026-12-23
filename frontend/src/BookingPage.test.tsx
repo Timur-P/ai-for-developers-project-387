@@ -279,6 +279,9 @@ describe('Шаги «Данные → Проверка»', () => {
     fireEvent.change(screen.getByLabelText('Комментарий'), {
       target: { value: 'Обсудить проект' },
     })
+    fireEvent.change(screen.getByLabelText('Тема звонка'), {
+      target: { value: 'Обсудить план' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Далее' }))
 
     expect(
@@ -289,6 +292,7 @@ describe('Шаги «Данные → Проверка»', () => {
     expect(screen.getByText('30 минут')).toBeTruthy()
     expect(screen.getByText('Ада Лавлейс')).toBeTruthy()
     expect(screen.getByText('ada@example.com')).toBeTruthy()
+    expect(screen.getByText('Обсудить план')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Назад' }))
     expect(screen.getByLabelText(/Имя/)).toHaveProperty('value', 'Ада Лавлейс')
@@ -308,6 +312,7 @@ describe('Шаги «Данные → Проверка»', () => {
         phone: '+7 (999) 123-45-67',
         email: 'ada@example.com',
         comment: 'Обсудить проект',
+        topic: 'Обсудить план',
       },
     })
 
@@ -350,6 +355,29 @@ describe('Шаги «Данные → Проверка»', () => {
     expect(window.location.pathname).toBe(
       '/confirmation/test-confirmation-token',
     )
+  })
+  it('отправляет topic: null, когда гость не указал тему', async () => {
+    getMeetingTypeSlotsMock.mockResolvedValue(availableSlots)
+    createBookingMock.mockResolvedValue(confirmation)
+    render(<BookingPage meetingType={meetingType} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '12:00' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Далее' }))
+    fireEvent.change(screen.getByLabelText(/Имя/), {
+      target: { value: 'Ада Лавлейс' },
+    })
+    fireEvent.change(screen.getByLabelText(/Телефон/), {
+      target: { value: '+79991234567' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Далее' }))
+
+    expect(
+      screen.getByRole('heading', { name: 'Проверьте запись' }),
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Подтвердить запись' }))
+
+    await screen.findByRole('heading', { name: 'Запись подтверждена' })
+    expect(createBookingMock.mock.calls[0][1].guest.topic).toBeNull()
   })
 })
 

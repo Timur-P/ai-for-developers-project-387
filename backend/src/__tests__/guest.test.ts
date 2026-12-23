@@ -10,6 +10,7 @@ describe('Нормализация данных гостя', () => {
         phone: ' +7 (999) 123-45-67 ',
         email: ' ADA@example.com ',
         comment: '  Обсудить проект  ',
+        topic: '  Обсудить план  ',
       }),
     ).toEqual({
       value: {
@@ -17,6 +18,7 @@ describe('Нормализация данных гостя', () => {
         phone: '+79991234567',
         email: 'ADA@example.com',
         comment: 'Обсудить проект',
+        topic: 'Обсудить план',
       },
       fieldErrors: [],
     })
@@ -33,9 +35,48 @@ describe('Нормализация данных гостя', () => {
         phone: '+79991234567',
         email: null,
         comment: null,
+        topic: null,
       },
       fieldErrors: [],
     })
+
+    expect(
+      normalizeGuest({
+        name: 'Ада',
+        phone: '+79991234567',
+        topic: '   ',
+      }).value.topic,
+    ).toBeNull()
+    expect(
+      normalizeGuest({
+        name: 'Ада',
+        phone: '+79991234567',
+        topic: '',
+      }).value.topic,
+    ).toBeNull()
+  })
+
+  it('отклоняет тему длиннее 200 символов после обрезки пробелов', () => {
+    const result = normalizeGuest({
+      name: 'Ада',
+      phone: '+79991234567',
+      topic: `  ${'т'.repeat(201)}  `,
+    })
+
+    expect(result.value.topic).toBe('т'.repeat(201))
+    expect(result.fieldErrors).toEqual([
+      {
+        field: 'guest.topic',
+        message: 'Тема звонка не должна превышать 200 символов',
+      },
+    ])
+    expect(
+      normalizeGuest({
+        name: 'Ада',
+        phone: '+79991234567',
+        topic: 'т'.repeat(200),
+      }).fieldErrors,
+    ).toEqual([])
   })
 
   it('возвращает ошибки конкретных полей после нормализации', () => {
@@ -71,7 +112,12 @@ describe('Нормализация данных гостя', () => {
     }
     const equivalent = {
       ...base,
-      guest: { name: 'Ада', phone: '+79991234567', comment: null },
+      guest: {
+        name: 'Ада',
+        phone: '+79991234567',
+        comment: null,
+        topic: null,
+      },
     }
 
     expect(createBookingRequestHash(base)).toBe(
@@ -82,6 +128,12 @@ describe('Нормализация данных гостя', () => {
       createBookingRequestHash({
         ...equivalent,
         expectedDurationMinutes: 45,
+      }),
+    ).not.toBe(createBookingRequestHash(base))
+    expect(
+      createBookingRequestHash({
+        ...equivalent,
+        guest: { ...equivalent.guest, topic: 'Обсудить план' },
       }),
     ).not.toBe(createBookingRequestHash(base))
   })

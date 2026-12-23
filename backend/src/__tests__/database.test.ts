@@ -86,6 +86,7 @@ describe('Файловые SQLite-миграции', () => {
       { version: '004' },
       { version: '005' },
       { version: '006' },
+      { version: '007' },
     ])
     recovered.close()
   })

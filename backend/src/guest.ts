@@ -3,6 +3,7 @@ export interface GuestInput {
   phone: string
   email?: string | null
   comment?: string | null
+  topic?: string | null
 }
 
 export interface Guest {
@@ -10,6 +11,7 @@ export interface Guest {
   phone: string
   email: string | null
   comment: string | null
+  topic: string | null
 }
 
 export interface GuestFieldError {
@@ -24,6 +26,7 @@ export function normalizeGuest(input: GuestInput) {
     phone: phone.startsWith('00') ? `+${phone.slice(2)}` : phone,
     email: input.email?.trim() || null,
     comment: input.comment?.trim() || null,
+    topic: input.topic?.trim() || null,
   }
   const fieldErrors: GuestFieldError[] = []
   const nameLength = [...value.name].length
@@ -53,6 +56,12 @@ export function normalizeGuest(input: GuestInput) {
     fieldErrors.push({
       field: 'guest.comment',
       message: 'Комментарий не должен превышать 1000 символов',
+    })
+  }
+  if (value.topic !== null && [...value.topic].length > 200) {
+    fieldErrors.push({
+      field: 'guest.topic',
+      message: 'Тема звонка не должна превышать 200 символов',
     })
   }
   return { value, fieldErrors }

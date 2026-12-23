@@ -228,6 +228,9 @@ model GuestInput {
 
   @maxLength(1000)
   comment?: string | null;
+
+  @maxLength(200)
+  topic?: string | null;
 }
 
 model MeetingTypeSnapshot {
@@ -297,6 +300,9 @@ model OwnerGuest {
 
   @maxLength(1000)
   comment: string | null;
+
+  @maxLength(200)
+  topic: string | null;
 }
 
 model OwnerBooking {

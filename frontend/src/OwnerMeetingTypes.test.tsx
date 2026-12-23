@@ -13,6 +13,7 @@ import {
   archiveOwnerMeetingType,
   createOwnerMeetingType,
   deleteOwnerMeetingType,
+  getOwnerBookings,
   getOwnerMeetingType,
   getOwnerMeetingTypes,
   getOwnerSession,
@@ -28,6 +29,7 @@ vi.mock('./client', async (importOriginal) => ({
   archiveOwnerMeetingType: vi.fn(),
   createOwnerMeetingType: vi.fn(),
   deleteOwnerMeetingType: vi.fn(),
+  getOwnerBookings: vi.fn(),
   getOwnerMeetingType: vi.fn(),
   getOwnerMeetingTypes: vi.fn(),
   getOwnerSession: vi.fn(),
@@ -41,6 +43,7 @@ const restoreOwnerMeetingTypeMock = vi.mocked(restoreOwnerMeetingType)
 const getOwnerMeetingTypeMock = vi.mocked(getOwnerMeetingType)
 const createOwnerMeetingTypeMock = vi.mocked(createOwnerMeetingType)
 const deleteOwnerMeetingTypeMock = vi.mocked(deleteOwnerMeetingType)
+const getOwnerBookingsMock = vi.mocked(getOwnerBookings)
 const getOwnerSessionMock = vi.mocked(getOwnerSession)
 const updateOwnerMeetingTypeMock = vi.mocked(updateOwnerMeetingType)
 const session: OwnerSession = {
@@ -66,6 +69,7 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/owner/meeting-types')
   getOwnerSessionMock.mockResolvedValue(session)
   getOwnerMeetingTypesMock.mockResolvedValue([])
+  getOwnerBookingsMock.mockResolvedValue({ items: [], nextCursor: null })
 })
 
 afterEach(() => {
@@ -105,6 +109,22 @@ describe('Каталог типов владельца', () => {
     expect(await screen.findByText('Архив пуст')).toBeTruthy()
     expect(screen.queryByText(activeType.name)).toBeNull()
     expect(getOwnerMeetingTypesMock).toHaveBeenLastCalledWith('archived')
+  })
+
+  it('по кнопке «Назад» возвращается в кабинет владельца', async () => {
+    render(<App />)
+
+    expect(await screen.findByText('Нет активных типов встреч')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Назад' }))
+
+    expect(window.location.pathname).toBe('/owner')
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Защищённый раздел владельца',
+      }),
+    ).toBeTruthy()
+    expect(getOwnerBookingsMock).toHaveBeenCalledWith('upcoming')
   })
 
   it('показывает пустые активные типы и карточку архивного типа', async () => {

@@ -45,6 +45,7 @@ const booking: OwnerBooking = {
     phone: '+79991234567',
     email: 'ada@example.test',
     comment: 'Подготовить отчёт',
+    topic: 'Обсудить план',
   },
   startAt: '2027-01-15T09:00:00.000Z',
   endAt: '2027-01-15T09:45:00.000Z',
@@ -79,6 +80,7 @@ describe('Встречи владельца', () => {
       'href',
       'tel:+79991234567',
     )
+    expect(screen.getByText('Обсудить план')).toBeTruthy()
 
     fireEvent.click(screen.getByText('Детали встречи'))
 
@@ -91,6 +93,18 @@ describe('Встречи владельца', () => {
     expect(screen.queryByText(booking.id)).toBeNull()
     expect(screen.queryByText(booking.createdAt)).toBeNull()
     expect(screen.queryByText('confirmed')).toBeNull()
+  })
+
+  it('показывает карточку без заглушки темы, когда гость её не указал', async () => {
+    getOwnerBookingsMock.mockResolvedValue({
+      items: [{ ...booking, guest: { ...booking.guest, topic: null } }],
+      nextCursor: null,
+    })
+    render(<OwnerBookingsPage />)
+
+    expect(await screen.findByText('Название при записи')).toBeTruthy()
+    expect(screen.getByText('Ада Лавлейс')).toBeTruthy()
+    expect(screen.queryByText(/Тема/)).toBeNull()
   })
 
   it('переключает upcoming/past и показывает отдельные пустые состояния', async () => {

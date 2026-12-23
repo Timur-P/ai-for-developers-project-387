@@ -171,6 +171,13 @@ export default function OwnerMeetingTypesPage({
       <Typography component="h1" variant="h3" gutterBottom>
         Типы встреч
       </Typography>
+      <Button
+        variant="outlined"
+        onClick={() => navigate('/owner')}
+        sx={{ mb: 3 }}
+      >
+        Назад
+      </Button>
       <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}>
         <Tabs value={status} aria-label="Статусы типов встреч">
           <Tab

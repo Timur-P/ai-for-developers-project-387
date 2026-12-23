@@ -80,6 +80,9 @@ function BookingCard({
           <Typography>
             {formatDuration(booking.meetingTypeSnapshot.durationMinutes)}
           </Typography>
+          {booking.guest.topic && (
+            <Typography>{booking.guest.topic}</Typography>
+          )}
           <Typography>{booking.guest.name}</Typography>
           <Link href={`tel:${booking.guest.phone}`}>{booking.guest.phone}</Link>
           <details>

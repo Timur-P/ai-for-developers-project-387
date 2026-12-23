@@ -69,6 +69,7 @@ interface BookingSeed {
   name?: string
   email?: string | null
   comment?: string | null
+  topic?: string | null
 }
 
 function insertBooking(seed: BookingSeed) {
@@ -78,8 +79,8 @@ function insertBooking(seed: BookingSeed) {
       `INSERT INTO bookings (
         id, meeting_type_id, meeting_type_name, meeting_type_description,
         duration_minutes, guest_name, guest_phone, guest_email, guest_comment,
-        starts_at, ends_at, created_at, status
-      ) VALUES (?, ?, ?, ?, 30, ?, ?, ?, ?, ?, ?, ?, 'confirmed')`,
+        guest_topic, starts_at, ends_at, created_at, status
+      ) VALUES (?, ?, ?, ?, 30, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed')`,
     )
     .run(
       seed.id,
@@ -90,6 +91,7 @@ function insertBooking(seed: BookingSeed) {
       '+79991234567',
       seed.email === undefined ? 'ada@example.test' : seed.email,
       seed.comment === undefined ? 'Подготовить отчёт' : seed.comment,
+      seed.topic === undefined ? 'Обсудить план' : seed.topic,
       Date.parse(seed.startAt),
       Date.parse(seed.endAt),
       Date.parse('2027-01-01T09:00:00.000Z'),
@@ -130,6 +132,7 @@ describe('GET /api/owner/bookings', () => {
       name: 'Будущий гость',
       email: null,
       comment: null,
+      topic: null,
     })
     insertBooking({
       id: '00000000-0000-4000-8000-000000000103',
@@ -188,6 +191,7 @@ describe('GET /api/owner/bookings', () => {
         phone: '+79991234567',
         email: 'ada@example.test',
         comment: 'Подготовить отчёт',
+        topic: 'Обсудить план',
       },
       startAt: '2027-01-15T11:30:00.000Z',
       endAt: '2027-01-15T12:30:00.000Z',
@@ -199,6 +203,7 @@ describe('GET /api/owner/bookings', () => {
       phone: '+79991234567',
       email: null,
       comment: null,
+      topic: null,
     })
     expect(past.statusCode).toBe(200)
     expect(past.json().items.map((item: { id: string }) => item.id)).toEqual([

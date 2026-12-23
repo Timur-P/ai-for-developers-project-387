@@ -2332,6 +2332,10 @@ components:
           type: string
           nullable: true
           maxLength: 1000
+        topic:
+          type: string
+          nullable: true
+          maxLength: 200
     Health:
       type: object
       required:
@@ -2457,6 +2461,7 @@ components:
         - phone
         - email
         - comment
+        - topic
       properties:
         name:
           type: string
@@ -2473,6 +2478,10 @@ components:
           type: string
           nullable: true
           maxLength: 1000
+        topic:
+          type: string
+          nullable: true
+          maxLength: 200
     OwnerMeetingType:
       type: object
       required:
