@@ -109,7 +109,6 @@ jobs:
     env:
       KIMI_CODE_NO_AUTO_UPDATE: '1'
       KIMI_DISABLE_TELEMETRY: '1'
-      KIMI_LOG_LEVEL: debug
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
