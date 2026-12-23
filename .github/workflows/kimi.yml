@@ -107,7 +107,6 @@ jobs:
       issues: write
       pull-requests: write
     env:
-      KIMI_CODE_HOME: ${{ runner.temp }}/kimi-code-home
       KIMI_CODE_NO_AUTO_UPDATE: '1'
       KIMI_DISABLE_TELEMETRY: '1'
     steps:
@@ -138,6 +137,8 @@ jobs:
 
       - name: Prepare isolated Kimi home
         run: |
+          export KIMI_CODE_HOME="$RUNNER_TEMP/kimi-code-home"
+          echo "KIMI_CODE_HOME=$KIMI_CODE_HOME" >> "$GITHUB_ENV"
           mkdir -p "$KIMI_CODE_HOME"
           cp .github/kimi/config.toml "$KIMI_CODE_HOME/config.toml"
           kimi doctor config "$KIMI_CODE_HOME/config.toml"
