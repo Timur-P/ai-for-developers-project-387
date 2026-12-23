@@ -223,10 +223,13 @@ jobs:
     needs: preflight
     if: needs.preflight.outputs.allowed == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     outputs:
       started_at: ${{ steps.init.outputs.started_at }}
       reason: ${{ steps.classify.outputs.reason }}
+      checkpoint_branch: ${{ steps.checkpoint.outputs.branch }}
+      checkpoint_sha: ${{ steps.checkpoint.outputs.sha }}
+      checkpoint_url: ${{ steps.checkpoint.outputs.url }}
     permissions:
       contents: read
       issues: write
@@ -332,6 +335,8 @@ jobs:
             'Use the installed to-spec, to-tickets, and implement-spec skills when their workflows match the request.',
             'For explain requests and other requests that ask only for an explanation, review, or discussion, do not change code or other files and do not create commits, branches, or PRs.',
             'For implementation requests, follow the project instructions and run the applicable checks from AGENTS.md.',
+            'Publish a checkpoint with git push after each coherent commit and always before e2e or other long checks. Do not wait for final review to publish the branch.',
+            'Run final checks in the foreground and wait for them to finish. Do not leave background tasks running at the end of the session.',
             'Read and manage ordinary Issues and their comments with GH_TOKEN="$GITHUB_TOKEN" gh commands.',
             'Git push uses the persisted actions/checkout credentials. Do not replace those credentials.',
             'Create pull requests with GH_TOKEN="$AGENT_GITHUB_TOKEN" gh pr create.',
@@ -347,7 +352,7 @@ jobs:
 
           PROMPT="$(cat "$PROMPT_FILE")"
           set +e
-          timeout --signal=TERM --kill-after=30s 10m \
+          timeout --signal=TERM --kill-after=30s 40m \
             kimi -p "$PROMPT" --output-format stream-json > "$JSONL_FILE"
           KIMI_EXIT_CODE=$?
           printf '%s\n' "$KIMI_EXIT_CODE" > "$RUNNER_TEMP/kimi-exit-code.txt"
@@ -393,6 +398,27 @@ jobs:
             cat "$RESPONSE_FILE"
           } > "$COMMENT_FILE"
           gh issue comment "$ISSUE_NUMBER" --repo "$REPOSITORY" --body-file "$COMMENT_FILE"
+
+      - name: Push committed checkpoint after failure
+        id: checkpoint
+        if: failure() && steps.run.outcome == 'failure' && steps.checkout.outcome == 'success'
+        env:
+          REPOSITORY: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          set -euo pipefail
+          branch="$(git branch --show-current)"
+          if [ -z "$branch" ] || [ "$branch" = 'main' ]; then
+            echo 'No safe feature branch is available for a checkpoint.'
+            exit 0
+          fi
+          sha="$(git rev-parse HEAD)"
+          git push origin "HEAD:refs/heads/$branch"
+          url="$SERVER_URL/$REPOSITORY/tree/$branch"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Committed checkpoint preserved at $url ($sha)."
 
       - name: Classify agent outcome
         id: classify
@@ -446,6 +472,9 @@ jobs:
           AGENT_RESULT: ${{ needs.agent.result }}
           AGENT_REASON: ${{ needs.agent.outputs.reason }}
           AGENT_STARTED_AT: ${{ needs.agent.outputs.started_at }}
+          CHECKPOINT_BRANCH: ${{ needs.agent.outputs.checkpoint_branch }}
+          CHECKPOINT_SHA: ${{ needs.agent.outputs.checkpoint_sha }}
+          CHECKPOINT_URL: ${{ needs.agent.outputs.checkpoint_url }}
           OBJECT_KIND: ${{ needs.preflight.outputs.kind }}
           OBJECT_NUMBER: ${{ needs.preflight.outputs.number }}
           PR_SHA: ${{ needs.preflight.outputs.sha }}
@@ -482,7 +511,7 @@ jobs:
                 .some((item) => item?.conclusion === 'timed_out');
               const startedAt = Number(process.env.AGENT_STARTED_AT);
               const elapsed = startedAt > 0 ? Math.floor(Date.now() / 1000) - startedAt : 0;
-              reason = timedOut || elapsed >= 14 * 60 ? 'timeout' : 'agent_failed';
+              reason = timedOut || elapsed >= 44 * 60 ? 'timeout' : 'agent_failed';
             }
             if (!reason) reason = 'infra';
 
@@ -518,6 +547,13 @@ jobs:
             ];
             if (process.env.OBJECT_KIND === 'pull_request') {
               lines.push(`Использовано попыток PR: ${process.env.BUDGET_USED}/${process.env.BUDGET_LIMIT}`);
+            }
+            if (process.env.CHECKPOINT_URL) {
+              lines.push(
+                `Checkpoint branch: ${process.env.CHECKPOINT_BRANCH}`,
+                `Checkpoint SHA: ${process.env.CHECKPOINT_SHA}`,
+                `Checkpoint URL: ${process.env.CHECKPOINT_URL}`,
+              );
             }
             lines.push('', explanations[reason] ?? explanations.agent_failed);
             await github.rest.issues.createComment({
