@@ -12,6 +12,7 @@ const upcomingGuest = {
   phone: '+79991234537',
   email: 'upcoming-e2e-37@example.com',
   comment: 'Комментарий будущего гостя E2E #37',
+  topic: 'Тема будущего звонка E2E #37',
 }
 const pastGuest = {
   name: 'Прошедший гость E2E #37',
@@ -177,6 +178,9 @@ test('владелец работает с встречами через нас�
   await expect(upcomingCard.getByText('45 минут')).toBeVisible()
   await expect(
     upcomingCard.getByText(upcomingGuest.name, { exact: true }),
+  ).toBeVisible()
+  await expect(
+    upcomingCard.getByText(upcomingGuest.topic, { exact: true }),
   ).toBeVisible()
   await expect(
     upcomingCard.getByRole('link', { name: upcomingGuest.phone }),

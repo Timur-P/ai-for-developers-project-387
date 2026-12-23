@@ -10,6 +10,7 @@ const guest = {
   phone: '+79991234567',
   email: 'guest-e2e-36@example.com',
   comment: 'Комментарий гостя E2E #36',
+  topic: 'Тема звонка E2E #36 — обсудить план',
 }
 
 test('гость создаёт встречу, а владелец видит её после реального входа', async ({
@@ -71,6 +72,7 @@ test('гость создаёт встречу, а владелец видит �
   await page.getByRole('textbox', { name: 'Телефон' }).fill(guest.phone)
   await page.getByRole('textbox', { name: 'Email' }).fill(guest.email)
   await page.getByRole('textbox', { name: 'Комментарий' }).fill(guest.comment)
+  await page.getByRole('textbox', { name: 'Тема звонка' }).fill(guest.topic)
   await page.getByRole('button', { name: 'Далее', exact: true }).click()
   await expect(
     page.getByRole('heading', { name: 'Проверьте запись' }),
@@ -78,6 +80,7 @@ test('гость создаёт встречу, а владелец видит �
   await expect(page.getByText(guest.name, { exact: true })).toBeVisible()
   await expect(page.getByText(guest.phone, { exact: true })).toBeVisible()
   await expect(page.getByText(guest.email, { exact: true })).toBeVisible()
+  await expect(page.getByText(guest.topic, { exact: true })).toBeVisible()
   await expect(page.getByText(guest.comment, { exact: true })).toBeVisible()
 
   await page.goBack()
@@ -166,6 +169,9 @@ test('гость создаёт встречу, а владелец видит �
   await expect(
     ownerBooking.getByText(guest.phone, { exact: true }),
   ).toBeVisible()
+  await expect(
+    ownerBooking.getByText(guest.topic, { exact: true }),
+  ).toBeVisible()
   await ownerBooking.getByText('Детали встречи', { exact: true }).click()
   await expect(
     ownerBooking.getByText(guest.email, { exact: true }),
@@ -173,4 +179,82 @@ test('гость создаёт встречу, а владелец видит �
   await expect(
     ownerBooking.getByText(guest.comment, { exact: true }),
   ).toBeVisible()
+})
+
+test('гость бронирует звонок без темы, владелец видит карточку без изменений', async ({
+  appServer,
+  page,
+  request,
+}) => {
+  const originHeaders = { Origin: appServer.baseURL }
+  const loginResponse = await request.post('/api/owner/session', {
+    headers: originHeaders,
+    data: { login: appServer.ownerLogin, password: appServer.ownerPassword },
+  })
+  expect(loginResponse.status()).toBe(200)
+  const session = await loginResponse.json()
+  const ownerHeaders = {
+    ...originHeaders,
+    'X-CSRF-Token': session.csrfToken as string,
+  }
+
+  const meetingTypeResponse = await request.post('/api/owner/meeting-types', {
+    headers: ownerHeaders,
+    data: {
+      name: 'E2E Без темы #36',
+      description: 'Бронирование без темы звонка.',
+      durationMinutes: 30,
+    },
+  })
+  expect(meetingTypeResponse.status()).toBe(201)
+  const availabilityResponse = await request.put('/api/owner/availability', {
+    headers: ownerHeaders,
+    data: {
+      timeZone: 'UTC',
+      weeklyWorkingHours: Array.from({ length: 7 }, (_, weekday) => ({
+        weekday,
+        startMinute: 0,
+        endMinute: 1440,
+      })),
+      unavailabilityPeriods: [],
+    },
+  })
+  expect(availabilityResponse.status()).toBe(200)
+
+  await page.goto('/')
+  const meetingTypeCard = page.getByRole('article').filter({
+    has: page.getByRole('heading', { name: 'E2E Без темы #36', exact: true }),
+  })
+  await meetingTypeCard.getByRole('button', { name: 'Выбрать время' }).click()
+  await page
+    .getByRole('button', { name: /^([01]\d|2[0-3]):[0-5]\d$/ })
+    .first()
+    .click()
+  await page.getByRole('button', { name: 'Далее', exact: true }).click()
+
+  await page.getByRole('textbox', { name: 'Имя' }).fill('Гость без темы #36')
+  await page.getByRole('textbox', { name: 'Телефон' }).fill('+79997654321')
+  await page.getByRole('button', { name: 'Далее', exact: true }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Проверьте запись' }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'Подтвердить запись' }).click()
+  await page.waitForURL('**/confirmation/*')
+
+  await page.goto('/login')
+  await page.getByRole('textbox', { name: 'Логин' }).fill(appServer.ownerLogin)
+  await page
+    .getByRole('textbox', { name: 'Пароль' })
+    .fill(appServer.ownerPassword)
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await page.waitForURL('**/owner')
+
+  const ownerBooking = page.getByRole('article').filter({
+    has: page.getByRole('heading', { name: 'E2E Без темы #36', exact: true }),
+  })
+  await expect(ownerBooking).toBeVisible()
+  await expect(
+    ownerBooking.getByText('Гость без темы #36', { exact: true }),
+  ).toBeVisible()
+  await expect(ownerBooking.getByText(/Тема/)).toHaveCount(0)
 })
