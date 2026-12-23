@@ -109,6 +109,7 @@ jobs:
     env:
       KIMI_CODE_NO_AUTO_UPDATE: '1'
       KIMI_DISABLE_TELEMETRY: '1'
+      KIMI_LOG_LEVEL: debug
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -213,7 +214,7 @@ jobs:
           }
           const jsonlPath = `${process.env.RUNNER_TEMP}/kimi-response.jsonl`;
           const jsonl = fs.existsSync(jsonlPath) ? fs.readFileSync(jsonlPath, 'utf8') : 'JSONL output was not created.';
-          const logTail = fs.readFileSync(logPath, 'utf8').split('\n').slice(-120).join('\n');
+          const logTail = fs.readFileSync(logPath, 'utf8').split('\n').slice(-300).join('\n');
           let diagnostics = `JSONL output:\n${jsonl}\nKimi log tail:\n${logTail}`;
           for (const secret of [process.env.KIMI_MODEL_API_KEY, process.env.AGENT_GITHUB_TOKEN, process.env.GITHUB_TOKEN]) {
             if (secret) diagnostics = diagnostics.split(secret).join('<REDACTED>');
