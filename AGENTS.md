@@ -55,6 +55,8 @@ Single-context layout with a root `GLOSSARY.md` and `docs/adr/`. See `docs/agent
 - `.github/workflows/hexlet-check.yml` запускается на каждый push/tag и вызывает `hexlet/project-action@release` с секретом `HEXLET_ID`. Не удалять и не редактировать.
 - `.github/workflows/kimi.yml` запускает Kimi Code CLI 2.10.2 по командам `/oc` и `/opencode` в новых комментариях Issues/PR. Доверенный автор — только `Timur-P`; PR из fork отклоняются в preflight до выдачи секретов модели и PAT.
 - `.github/workflows/kimi-triage.yml` запускает предварительный разбор новых Issues от `Timur-P` на `issues: opened`, пропускает ботов и Issues с метками опубликованных спецификаций/подготовленных тикетов из `docs/agents/triage-labels.md`. Агент только читает репозиторий и готовит один комментарий с вопросами и следующим шагом; timeout — 10 минут, concurrency — по репозиторию и номеру Issue.
+- `.github/workflows/kimi-review.yml` независимо проверяет точный head SHA недрафтовых PR от `Timur-P` в текущем репозитории на `opened`, `synchronize`, `reopened` и `ready_for_review`. Ревьюер использует подготовленный workflow контекст и `REVIEW.md`, не выполняет Bash/Write/Edit и публикует результат только через обёртку; timeout — 20 минут, concurrency отменяет устаревшее ревью по номеру PR.
+- `.github/workflows/pr-browser.yml` запускает существующие Playwright-сценарии с trace `on` против production-сборки и настоящего backend на точном head SHA доверенного PR. Артефакт `pr-browser-<PR>-<run ID>` с SHA и результатами загружается через `if: always()`.
 
 ## Правила для агента
 - Все коммиты оформляются по Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:` и т.д.). Пример: `feat: add booking form`.

@@ -86,6 +86,28 @@ Workflow `.github/workflows/kimi-triage.yml` выполняет предвари
 
 Результат появляется одним комментарием в новом Issue. Журнал и ошибки запуска доступны в **Actions → Kimi Issue Triage** (workflow `kimi-triage`). Автотриаж изучает существующую функциональность, задаёт конкретные вопросы и предлагает следующий шаг. Спецификацию, декомпозицию на тикеты и реализацию человек запускает отдельно через `/oc`, например `/oc to-spec по этому Issue`, и обсуждает результат до начала реализации.
 
+### Независимое ревью Pull Requests
+
+Шаблон `.github/pull_request_template.md` связывает PR с исходным обращением, спецификацией, тикетами и комментарием согласования, а также требует результаты проверок, сценарии, анализ риска и план отката. Обязательные критерии календаря и формат подтверждённых замечаний зафиксированы в `REVIEW.md`.
+
+Workflow `.github/workflows/kimi-review.yml` запускается на `pull_request` при `opened`, `synchronize`, `reopened` и `ready_for_review`. Draft PR пропускаются. Проверяются только PR авторства `Timur-P`, head repository которых совпадает с текущим репозиторием; fork не получает секрет модели. Действуют timeout 20 минут и concurrency по номеру PR с отменой устаревшего ревью. Права: `contents: read`, `issues: read`, `actions: read`, `checks: read`, `statuses: read`, `pull-requests: write`.
+
+Checkout выполняется на `github.event.pull_request.head.sha`. Workflow сохраняет фактический `git rev-parse HEAD`, собирает описание и diff PR, комментарии, связанные тикеты, исходное обращение, спецификацию, согласование и результаты CI. Новая изолированная сессия Kimi использует `.github/kimi/review-config.toml`: `Bash`, `Write` и `Edit` запрещены. `AGENT_GITHUB_TOKEN` не передаётся. Ревью публикуется одним комментарием в PR через `GITHUB_TOKEN`; журнал находится в **Actions → Kimi PR Review**.
+
+### Браузерная проверка Pull Requests
+
+Workflow `.github/workflows/pr-browser.yml` запускается на тех же событиях и с теми же ограничениями доверенного PR. Ему нужен только `contents: read`; модель и секреты Kimi/PAT не используются. Команды проверки:
+
+```bash
+npm ci
+npx playwright install --with-deps chromium
+npm run test:e2e -- --trace on
+```
+
+Последняя команда выполняет production-сборку и запускает существующие Playwright-сценарии в Chromium против настоящего backend с изолированной файловой SQLite. Trace включается и для успешных сценариев. Облачный деплой не выполняется.
+
+Результат находится в **Actions → PR Browser → конкретный run → Artifacts**, в артефакте `pr-browser-<номер PR>-<run ID>`. Он загружается также при failed run и содержит `summary.md`, `checked-sha.txt`, `metadata.txt`, `browser-tests.txt`, код результата и доступные Playwright trace/screenshots. Перед принятием результата нужно сравнить SHA в комментарии ревью, `summary.md` и `checked-sha.txt` с head SHA PR; локально его показывает `git rev-parse HEAD`. Номер PR и run ID в имени артефакта отличают текущий прогон от предыдущих версий.
+
 ## Подключение MCP Render
 
 Конфигурация сервера находится в `.kimi-code/mcp.json`; секреты в репозитории не хранятся.

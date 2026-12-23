@@ -1,0 +1,109 @@
+name: PR Browser
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-browser-${{ github.repository }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    name: Chromium against the real application
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.user.login == 'Timur-P' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Verify SHA and initialize browser artifact
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          mkdir -p browser-artifacts
+          printf '%s\n' "$ACTUAL_SHA" > browser-artifacts/checked-sha.txt
+          echo "CHECKED_SHA=$ACTUAL_SHA" >> "$GITHUB_ENV"
+          {
+            printf 'PR: %s\n' "$PR_NUMBER"
+            printf 'Run ID: %s\n' "$GITHUB_RUN_ID"
+            printf 'Run URL: %s\n' "$RUN_URL"
+            printf 'Expected head SHA: %s\n' "$EXPECTED_SHA"
+            printf 'Actual git rev-parse HEAD: %s\n' "$ACTUAL_SHA"
+            printf 'Trace mode: on\n'
+          } > browser-artifacts/metadata.txt
+          test "$ACTUAL_SHA" = "$EXPECTED_SHA"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.20.0'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run browser scenarios with traces
+        run: |
+          set -uo pipefail
+          {
+            printf 'Command: npm run test:e2e -- --trace on\n'
+            printf 'Checked SHA: %s\n\n' "$CHECKED_SHA"
+          } > browser-artifacts/browser-tests.txt
+          set +e
+          npm run test:e2e -- --trace on 2>&1 | tee -a browser-artifacts/browser-tests.txt
+          status=${PIPESTATUS[0]}
+          set -e
+          printf '%s\n' "$status" > browser-artifacts/exit-code.txt
+          exit "$status"
+
+      - name: Collect browser results
+        if: always()
+        run: |
+          if [ -d test-results ]; then
+            cp -R test-results browser-artifacts/playwright-results
+          fi
+          if [ -d playwright-report ]; then
+            cp -R playwright-report browser-artifacts/playwright-report
+          fi
+          status="not run"
+          if [ -f browser-artifacts/exit-code.txt ]; then
+            status="$(cat browser-artifacts/exit-code.txt)"
+          fi
+          {
+            printf '# Browser verification\n\n'
+            printf -- '- PR: %s\n' "${{ github.event.pull_request.number }}"
+            printf -- '- Run ID: %s\n' "$GITHUB_RUN_ID"
+            printf -- '- Expected head SHA: %s\n' "${{ github.event.pull_request.head.sha }}"
+            printf -- '- Checked SHA: %s\n' "$CHECKED_SHA"
+            printf -- '- Command: `npm run test:e2e -- --trace on`\n'
+            printf -- '- Trace mode: `on`\n'
+            printf -- '- Test command exit code: `%s`\n' "$status"
+            printf '\nScenario names and results are recorded in `browser-tests.txt`.\n'
+            printf 'Traces and screenshots, when produced, are under `playwright-results/`.\n'
+          } > browser-artifacts/summary.md
+
+      - name: Upload browser artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-browser-${{ github.event.pull_request.number }}-${{ github.run_id }}
+          path: browser-artifacts/
+          if-no-files-found: warn

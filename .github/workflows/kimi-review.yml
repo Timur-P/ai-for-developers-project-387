@@ -1,0 +1,360 @@
+name: Kimi PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  issues: read
+  actions: read
+  checks: read
+  statuses: read
+  pull-requests: write
+
+concurrency:
+  group: kimi-review-${{ github.repository }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  KIMI_CODE_NO_AUTO_UPDATE: '1'
+  KIMI_DISABLE_TELEMETRY: '1'
+
+jobs:
+  review:
+    name: Independent read-only review
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.user.login == 'Timur-P' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify and record checked SHA
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          test "$ACTUAL_SHA" = "$EXPECTED_SHA"
+          echo "CHECKED_SHA=$ACTUAL_SHA" >> "$GITHUB_ENV"
+          echo "CONTEXT_DIR=$GITHUB_WORKSPACE/.kimi-review-context" >> "$GITHUB_ENV"
+          mkdir -p "$GITHUB_WORKSPACE/.kimi-review-context"
+          printf '%s\n' "$ACTUAL_SHA" > "$GITHUB_WORKSPACE/.kimi-review-context/checked-sha.txt"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install Kimi Code CLI
+        run: |
+          npm install --global @moonshot-ai/kimi-code@2.10.2
+          kimi --version
+
+      - name: Prepare isolated review home
+        run: |
+          export KIMI_CODE_HOME="$RUNNER_TEMP/kimi-review-home"
+          echo "KIMI_CODE_HOME=$KIMI_CODE_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$KIMI_CODE_HOME"
+          cp .github/kimi/review-config.toml "$KIMI_CODE_HOME/config.toml"
+          kimi doctor config "$KIMI_CODE_HOME/config.toml"
+
+      - name: Collect PR and tracker context
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$CONTEXT_DIR/issues" "$CONTEXT_DIR/approvals"
+
+          gh pr view "$PR_NUMBER" --repo "$REPOSITORY" \
+            --json number,title,body,author,url,isDraft,headRefName,headRefOid,baseRefName,baseRefOid,labels \
+            > "$CONTEXT_DIR/pr.json"
+          gh pr diff "$PR_NUMBER" --repo "$REPOSITORY" > "$CONTEXT_DIR/pr.diff"
+          gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" > "$CONTEXT_DIR/pr-issue-comments.json"
+          gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/comments?per_page=100" > "$CONTEXT_DIR/pr-review-comments.json"
+          gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/reviews?per_page=100" > "$CONTEXT_DIR/pr-reviews.json"
+          gh api "repos/$REPOSITORY/commits/$EXPECTED_SHA/check-runs?per_page=100" > "$CONTEXT_DIR/ci-check-runs.json"
+          gh api "repos/$REPOSITORY/commits/$EXPECTED_SHA/status" > "$CONTEXT_DIR/ci-status.json"
+          gh api "repos/$REPOSITORY/actions/runs?head_sha=$EXPECTED_SHA&per_page=100" > "$CONTEXT_DIR/ci-workflow-runs.json"
+
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const contextDir = process.env.CONTEXT_DIR;
+          const repository = process.env.REPOSITORY;
+          const pr = JSON.parse(fs.readFileSync(path.join(contextDir, 'pr.json'), 'utf8'));
+          const body = pr.body ?? '';
+          const escapedRepository = repository.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const issueUrlPattern = new RegExp(`https://github\\.com/${escapedRepository}/issues/(\\d+)`, 'g');
+
+          const collectRefs = (text, refs) => {
+            for (const match of text.matchAll(/(?:^|[\s(])#(\d+)\b/g)) refs.add(match[1]);
+            for (const match of text.matchAll(issueUrlPattern)) refs.add(match[1]);
+            return refs;
+          };
+          const refs = collectRefs(body, new Set());
+          fs.writeFileSync(path.join(contextDir, 'issue-refs.txt'), [...refs].sort((a, b) => Number(a) - Number(b)).join('\n') + (refs.size ? '\n' : ''));
+          const approvalIds = [...body.matchAll(/#issuecomment-(\d+)/g)].map((match) => match[1]);
+          fs.writeFileSync(path.join(contextDir, 'approval-comment-ids.txt'), [...new Set(approvalIds)].join('\n') + (approvalIds.length ? '\n' : ''));
+          fs.writeFileSync(
+            path.join(contextDir, 'pr-description.md'),
+            [`# ${pr.title}`, '', `URL: ${pr.url}`, `Head SHA: ${pr.headRefOid}`, '', body, ''].join('\n'),
+          );
+          NODE
+
+          for depth in 1 2 3 4; do
+            while IFS= read -r number; do
+              [ -n "$number" ] || continue
+              marker="$CONTEXT_DIR/issues/.seen-$number"
+              [ ! -f "$marker" ] || continue
+              touch "$marker"
+              if ! gh issue view "$number" --repo "$REPOSITORY" \
+                --json number,title,body,author,url,state,labels,comments \
+                > "$CONTEXT_DIR/issues/$number.json"; then
+                rm -f "$CONTEXT_DIR/issues/$number.json"
+                printf 'Issue #%s is unavailable.\n' "$number" > "$CONTEXT_DIR/issues/$number.unavailable.txt"
+              fi
+            done < "$CONTEXT_DIR/issue-refs.txt"
+
+            node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const contextDir = process.env.CONTEXT_DIR;
+          const repository = process.env.REPOSITORY;
+          const escapedRepository = repository.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const issueUrlPattern = new RegExp(`https://github\\.com/${escapedRepository}/issues/(\\d+)`, 'g');
+          const refs = new Set();
+          const collect = (text) => {
+            if (!text) return;
+            for (const match of text.matchAll(/(?:^|[\s(])#(\d+)\b/g)) refs.add(match[1]);
+            for (const match of text.matchAll(issueUrlPattern)) refs.add(match[1]);
+          };
+          const pr = JSON.parse(fs.readFileSync(path.join(contextDir, 'pr.json'), 'utf8'));
+          collect(pr.body);
+          for (const file of fs.readdirSync(path.join(contextDir, 'issues')).filter((name) => /^\d+\.json$/.test(name))) {
+            const issue = JSON.parse(fs.readFileSync(path.join(contextDir, 'issues', file), 'utf8'));
+            collect(issue.body);
+            for (const comment of issue.comments ?? []) collect(comment.body);
+          }
+          fs.writeFileSync(path.join(contextDir, 'issue-refs-next.txt'), [...refs].sort((a, b) => Number(a) - Number(b)).join('\n') + (refs.size ? '\n' : ''));
+          NODE
+            if cmp -s "$CONTEXT_DIR/issue-refs.txt" "$CONTEXT_DIR/issue-refs-next.txt"; then
+              break
+            fi
+            mv "$CONTEXT_DIR/issue-refs-next.txt" "$CONTEXT_DIR/issue-refs.txt"
+          done
+
+          while IFS= read -r commentId; do
+            [ -n "$commentId" ] || continue
+            if ! gh api "repos/$REPOSITORY/issues/comments/$commentId" > "$CONTEXT_DIR/approvals/$commentId.json"; then
+              rm -f "$CONTEXT_DIR/approvals/$commentId.json"
+              printf 'Approval comment %s is unavailable.\n' "$commentId" > "$CONTEXT_DIR/approvals/$commentId.unavailable.txt"
+            fi
+          done < "$CONTEXT_DIR/approval-comment-ids.txt"
+
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const contextDir = process.env.CONTEXT_DIR;
+          const readJson = (relativePath, fallback) => {
+            try {
+              return JSON.parse(fs.readFileSync(path.join(contextDir, relativePath), 'utf8'));
+            } catch {
+              return fallback;
+            }
+          };
+          const pr = readJson('pr.json', {});
+          const issues = fs.readdirSync(path.join(contextDir, 'issues'))
+            .filter((name) => /^\d+\.json$/.test(name))
+            .map((name) => readJson(path.join('issues', name), null))
+            .filter(Boolean)
+            .sort((a, b) => a.number - b.number);
+          const body = pr.body ?? '';
+          const refsOnLine = (label) => {
+            const refs = new Set();
+            for (const line of body.split('\n').filter((value) => value.toLowerCase().includes(label))) {
+              for (const match of line.matchAll(/#(\d+)\b/g)) refs.add(Number(match[1]));
+              for (const match of line.matchAll(/\/issues\/(\d+)/g)) refs.add(Number(match[1]));
+            }
+            return refs;
+          };
+          const sourceRefs = refsOnLine('исходное обращение');
+          const specRefs = refsOnLine('спецификация');
+          const ticketRefs = refsOnLine('тикет');
+          const isSpec = (issue) => specRefs.has(issue.number) || /^спецификация\s*:/i.test(issue.title) || (issue.body ?? '').includes('## Problem Statement');
+          const isTicket = (issue) => !isSpec(issue) && (ticketRefs.has(issue.number) || ((issue.body ?? '').includes('## What to build') && (issue.body ?? '').includes('## Acceptance criteria')));
+          const specs = issues.filter(isSpec);
+          const tickets = issues.filter(isTicket);
+          const sources = issues.filter((issue) => sourceRefs.has(issue.number) || (!isSpec(issue) && !isTicket(issue)));
+          const renderComment = (comment) => {
+            const author = comment.author?.login ?? comment.user?.login ?? 'unknown';
+            return [`### ${author}`, '', comment.url ?? comment.html_url ?? '', '', comment.body ?? '', ''].join('\n');
+          };
+          const renderIssue = (issue) => [
+            `# #${issue.number} ${issue.title}`,
+            '',
+            `URL: ${issue.url}`,
+            `State: ${issue.state}`,
+            `Labels: ${(issue.labels ?? []).map((label) => label.name).join(', ') || 'none'}`,
+            '',
+            issue.body ?? '',
+            '',
+            '## Comments',
+            '',
+            ...(issue.comments ?? []).flatMap((comment) => [renderComment(comment), '']),
+          ].join('\n');
+          const renderIssues = (items, missing) => items.length ? items.map(renderIssue).join('\n---\n\n') : `${missing}\n`;
+          fs.writeFileSync(path.join(contextDir, 'source-issue.md'), renderIssues(sources, 'Исходное обращение не указано или недоступно.'));
+          fs.writeFileSync(path.join(contextDir, 'specification.md'), renderIssues(specs, 'Спецификация не указана или недоступна.'));
+          fs.writeFileSync(path.join(contextDir, 'tickets.md'), renderIssues(tickets, 'Подготовленные тикеты не указаны или недоступны.'));
+          fs.writeFileSync(path.join(contextDir, 'linked-issues.md'), renderIssues(issues, 'Связанные Issues не найдены.'));
+
+          const approvals = fs.readdirSync(path.join(contextDir, 'approvals'))
+            .filter((name) => /^\d+\.json$/.test(name))
+            .map((name) => readJson(path.join('approvals', name), null))
+            .filter(Boolean);
+          const approvalText = approvals.length
+            ? approvals.map(renderComment).join('\n---\n\n')
+            : 'Прямая ссылка на комментарий согласования не предоставлена или комментарий недоступен.\n';
+          fs.writeFileSync(path.join(contextDir, 'approval-comments.md'), approvalText);
+
+          const prComments = [
+            ...readJson('pr-issue-comments.json', []),
+            ...readJson('pr-review-comments.json', []),
+            ...readJson('pr-reviews.json', []),
+          ];
+          fs.writeFileSync(path.join(contextDir, 'pr-comments.md'), prComments.length ? prComments.map(renderComment).join('\n---\n\n') : 'Комментарии PR отсутствуют.\n');
+
+          const checkRuns = readJson('ci-check-runs.json', { check_runs: [] }).check_runs ?? [];
+          const workflowRuns = readJson('ci-workflow-runs.json', { workflow_runs: [] }).workflow_runs ?? [];
+          const combinedStatus = readJson('ci-status.json', { statuses: [] });
+          const ciLines = [`# CI for ${process.env.EXPECTED_SHA}`, '', '## Check runs', ''];
+          for (const run of checkRuns) ciLines.push(`- ${run.name}: ${run.status}/${run.conclusion ?? 'pending'}; SHA ${run.head_sha}; ${run.html_url}`);
+          if (!checkRuns.length) ciLines.push('- Нет доступных check runs.');
+          ciLines.push('', '## Commit statuses', '');
+          for (const status of combinedStatus.statuses ?? []) ciLines.push(`- ${status.context}: ${status.state}; ${status.target_url ?? ''}`);
+          if (!(combinedStatus.statuses ?? []).length) ciLines.push('- Нет доступных commit statuses.');
+          ciLines.push('', '## Workflow runs', '');
+          for (const run of workflowRuns) ciLines.push(`- ${run.name}: ${run.status}/${run.conclusion ?? 'pending'}; SHA ${run.head_sha}; ${run.html_url}`);
+          if (!workflowRuns.length) ciLines.push('- Нет доступных workflow runs.');
+          fs.writeFileSync(path.join(contextDir, 'ci.md'), ciLines.join('\n') + '\n');
+
+          fs.writeFileSync(path.join(contextDir, 'MANIFEST.md'), [
+            '# Review context',
+            '',
+            `Checked SHA: ${process.env.EXPECTED_SHA}`,
+            '',
+            '- pr-description.md — описание PR.',
+            '- pr.diff — полный diff.',
+            '- pr-comments.md — комментарии и reviews PR.',
+            '- source-issue.md — исходное обращение.',
+            '- specification.md — спецификация.',
+            '- tickets.md — подготовленные тикеты.',
+            '- approval-comments.md — комментарий согласования человеком.',
+            '- linked-issues.md — все загруженные связанные Issues.',
+            '- ci.md и ci-*.json — доступные результаты CI для head SHA.',
+            '- checked-sha.txt — фактический git rev-parse HEAD.',
+            '',
+          ].join('\n'));
+          NODE
+
+      - name: Run independent Kimi review
+        env:
+          KIMI_MODEL_NAME: kimi-for-coding
+          KIMI_MODEL_PROVIDER_TYPE: kimi
+          KIMI_MODEL_BASE_URL: https://api.kimi.ai/coding/v1
+          KIMI_MODEL_API_KEY: ${{ secrets.KIMI_CODE_API_KEY }}
+          KIMI_MODEL_THINKING_EFFORT: high
+          KIMI_CODE_TRUST_WORKSPACE: '1'
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          export PROMPT_FILE="$RUNNER_TEMP/kimi-review-prompt.txt"
+          export JSONL_FILE="$RUNNER_TEMP/kimi-review-response.jsonl"
+          export RESPONSE_FILE="$RUNNER_TEMP/kimi-review-final-response.md"
+
+          node <<'NODE'
+          const fs = require('node:fs');
+          const prompt = [
+            'Ты независимый ревьюер pull request в новой изолированной сессии Kimi Code CLI.',
+            `Репозиторий: ${process.env.REPOSITORY}`,
+            `Pull request: #${process.env.PR_NUMBER}`,
+            `Проверяемый head SHA: ${process.env.CHECKED_SHA}`,
+            '',
+            'Не продолжай implement-spec или любую предыдущую сессию и не используй прошлый локальный контекст.',
+            'Запрещено выполнять shell-команды, Bash, git и gh, изменять файлы, создавать коммиты, ветки, PR, Issues или комментарии. Разрешены только чтение и поиск по локальным файлам.',
+            'Не запускай тесты и не полагайся на собственные предположения об их результатах: используй подготовленные результаты CI.',
+            'Workflow уже собрал весь внешний контекст. Не обращайся к сети и не публикуй ответ самостоятельно.',
+            '',
+            'Сначала прочитай REVIEW.md и .kimi-review-context/MANIFEST.md полностью.',
+            'Затем прочитай pr-description.md, pr.diff, pr-comments.md, source-issue.md, specification.md, tickets.md, approval-comments.md и ci.md. При необходимости читай linked-issues.md, исходные JSON и релевантный код в checkout.',
+            'Сверь diff со спецификацией, комментарием согласования, согласованным объёмом, REVIEW.md и доступными результатами CI.',
+            'Проверь основной, негативный и соседний сценарии, обратную совместимость и критерии календаря из REVIEW.md.',
+            'Если спецификация или согласование недоступны, прямо отметь это и ограничь выводы доступными доказательствами.',
+            'Не выдумывай дефекты. Каждое подтверждённое замечание должно содержать файл, строку, условия ошибки и последствие.',
+            'Не дублируй форматирование и сообщения линтера.',
+            'Если подтверждённых проблем нет, напиши ровно «Подтверждённых дефектов не обнаружено» и отдельно перечисли ограничения проверки.',
+            '',
+            'Верни один Markdown-ответ с разделами «Результат», «Подтверждённые замечания» и «Ограничения и покрытие». Workflow опубликует его отдельным шагом.',
+          ].join('\n');
+          fs.writeFileSync(process.env.PROMPT_FILE, prompt);
+          NODE
+
+          PROMPT="$(cat "$PROMPT_FILE")"
+          set +e
+          kimi -p "$PROMPT" --output-format stream-json > "$JSONL_FILE"
+          KIMI_EXIT_CODE=$?
+          set -e
+          if [ "$KIMI_EXIT_CODE" -ne 0 ]; then
+            node <<'NODE'
+          const fs = require('node:fs');
+          const kimiHome = process.env.KIMI_CODE_HOME;
+          const jsonlPath = `${process.env.RUNNER_TEMP}/kimi-review-response.jsonl`;
+          const jsonl = fs.existsSync(jsonlPath) ? fs.readFileSync(jsonlPath, 'utf8') : 'JSONL output was not created.';
+          const logPaths = [
+            ...fs.globSync(`${kimiHome}/sessions/*/*/logs/kimi-code.log`),
+            `${kimiHome}/logs/kimi-code.log`,
+          ].filter((path) => fs.existsSync(path));
+          let diagnostics = `JSONL output:\n${jsonl}`;
+          for (const logPath of logPaths) {
+            const logTail = fs.readFileSync(logPath, 'utf8').split('\n').slice(-300).join('\n');
+            diagnostics += `\nLog ${logPath}:\n${logTail}`;
+          }
+          for (const secret of [process.env.KIMI_MODEL_API_KEY, process.env.GITHUB_TOKEN]) {
+            if (secret) diagnostics = diagnostics.split(secret).join('<REDACTED>');
+          }
+          console.error(diagnostics.replace(/Bearer\s+\S+/gi, 'Bearer <REDACTED>'));
+          NODE
+            exit "$KIMI_EXIT_CODE"
+          fi
+
+          jq -rs '[.[] | select(.role == "assistant" and .content != null and (.tool_calls | not)) | .content] | last // empty' \
+            "$JSONL_FILE" > "$RESPONSE_FILE"
+          test -s "$RESPONSE_FILE"
+
+      - name: Publish independent review
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RESPONSE_FILE: ${{ runner.temp }}/kimi-review-final-response.md
+          COMMENT_FILE: ${{ runner.temp }}/kimi-review-comment.md
+        run: |
+          {
+            printf '<!-- kimi-independent-review -->\n\n'
+            printf 'Проверенный SHA: `%s`\n\n' "$CHECKED_SHA"
+            cat "$RESPONSE_FILE"
+          } > "$COMMENT_FILE"
+          gh pr comment "$PR_NUMBER" --repo "$REPOSITORY" --body-file "$COMMENT_FILE"
