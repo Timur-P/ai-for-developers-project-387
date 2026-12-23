@@ -1,0 +1,121 @@
+{
+  "noHistory": [],
+  "differentPrAndIssue": [
+    {
+      "id": 1,
+      "name": "kimi-pr#7",
+      "event": "issue_comment",
+      "run_attempt": 3,
+      "conclusion": "success",
+      "head_sha": "other-pr-sha"
+    },
+    {
+      "id": 2,
+      "name": "kimi-issue#42",
+      "event": "issue_comment",
+      "run_attempt": 3,
+      "conclusion": "success",
+      "head_sha": "issue-sha"
+    }
+  ],
+  "rerun": [
+    {
+      "id": 10,
+      "name": "kimi-pr#42",
+      "event": "issue_comment",
+      "run_attempt": 1,
+      "conclusion": "cancelled",
+      "head_sha": "first-sha"
+    },
+    {
+      "id": 10,
+      "name": "kimi-pr#42",
+      "event": "issue_comment",
+      "run_attempt": 2,
+      "conclusion": "cancelled",
+      "head_sha": "second-sha"
+    },
+    {
+      "id": 11,
+      "name": "kimi-pr#42",
+      "event": "pull_request_review_comment",
+      "run_attempt": 1,
+      "conclusion": "success",
+      "head_sha": "second-sha"
+    }
+  ],
+  "cancelledAndTimedOut": [
+    {
+      "id": 20,
+      "name": "kimi-pr#42",
+      "event": "issue_comment",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "cancelled",
+      "head_sha": "cancelled-sha"
+    },
+    {
+      "id": 21,
+      "name": "kimi-pr#42",
+      "event": "pull_request_review_comment",
+      "run_attempt": 1,
+      "status": "completed",
+      "conclusion": "timed_out",
+      "head_sha": "timed-out-sha"
+    }
+  ],
+  "currentAttempt": [
+    {
+      "id": 30,
+      "name": "kimi-pr#42",
+      "event": "issue_comment",
+      "run_attempt": 1,
+      "conclusion": "cancelled",
+      "head_sha": "old-sha"
+    },
+    {
+      "id": 31,
+      "name": "kimi-pr#42",
+      "event": "pull_request_review_comment",
+      "run_attempt": 1,
+      "conclusion": "success",
+      "head_sha": "current-sha"
+    }
+  ],
+  "limitReached": [
+    {
+      "id": 40,
+      "name": "kimi-pr#42",
+      "event": "issue_comment",
+      "run_attempt": 2,
+      "conclusion": "success",
+      "head_sha": "first-sha"
+    },
+    {
+      "id": 41,
+      "name": "kimi-pr#42",
+      "event": "pull_request_review_comment",
+      "run_attempt": 1,
+      "conclusion": "cancelled",
+      "head_sha": "second-sha"
+    }
+  ],
+  "limitExceeded": [
+    {
+      "id": 50,
+      "name": "kimi-pr#42",
+      "event": "issue_comment",
+      "run_attempt": 2,
+      "conclusion": "success",
+      "head_sha": "first-sha"
+    },
+    {
+      "id": 51,
+      "name": "kimi-pr#42",
+      "event": "issue_comment",
+      "run_attempt": 1,
+      "conclusion": "success",
+      "head_sha": "second-sha"
+    }
+  ]
+}

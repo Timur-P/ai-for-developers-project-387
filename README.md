@@ -69,6 +69,16 @@ Workflow `.github/workflows/kimi.yml` использует **Kimi Code CLI вм�
 
 Запуск разрешён только логину `Timur-P`. Боты, ответы агента и комментарии без команды игнорируются; редактирование комментария не создаёт повторный запуск. Отдельный preflight без `KIMI_CODE_API_KEY` и PAT определяет тип объекта и отклоняет PR из fork до checkout с `AGENT_GITHUB_TOKEN` и до вызова модели. Для agent job действуют timeout 15 минут и concurrency с отменой предыдущего запуска по паре «репозиторий + номер Issue/PR».
 
+### Лимит интерактивных запросов в Pull Request
+
+На один PR допускаются **3 запроса** человека `Timur-P`: команды `/oc` и `/opencode` в `issue_comment` на PR и `pull_request_review_comment`. Обычные Issues и независимое авторевью `kimi-review.yml` этот бюджет не расходуют. Новый PR получает отдельный бюджет по своему номеру.
+
+Попытка — это `run_attempt` текущего `kimi.yml`. Для каждого run с меткой `kimi-pr#<номер>` учитывается максимальный `run_attempt`, включая текущий запуск. Отменённые, timed out и завершившиеся ошибкой попытки тоже считаются. Re-run увеличивает `run_attempt`, поэтому повторное выполнение расходует бюджет и не позволяет обойти лимит. Источник истины — история Actions и шаги авторизации, доступные только для чтения через `GITHUB_TOKEN`; редактируемые комментарии PR и меняющийся head SHA идентификатором бюджета не являются. `AGENT_GITHUB_TOKEN` не получает права Actions.
+
+После исчерпания лимита модель и checkout с PAT не запускаются. Отдельный job без модели публикует `reason: limit_exhausted`, актуальный head SHA, ссылку на текущий Actions run и статус «нужен человек». Сбои завершаются отчётами `timeout` (отдельный вызов ограничен 10 минутами), `infra` или `agent_failed`; каждый отчёт содержит SHA и ссылку на логи соответствующей попытки.
+
+Алгоритм находится в `.github/scripts/kimi-pr-budget.mjs`; фикстурные unit-тесты запускаются командой `npm run test:kimi-pr-budget` и входят в `npm run check`.
+
 Необходимые GitHub Actions Secrets:
 
 - `KIMI_CODE_API_KEY` — ключ Kimi Code API, созданный в [Kimi Code Console](https://www.kimi.ai/code/console);
