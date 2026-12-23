@@ -52,7 +52,7 @@ docker compose up --build
 
 ## Kimi Code CLI в GitHub Actions
 
-Workflow `.github/workflows/kimi.yml` использует **Kimi Code CLI вместо OpenCode**, чтобы локально и в CI работал один и тот же агент. Устанавливается закреплённый npm-пакет `@moonshot-ai/kimi-code@2.10.2`, Node.js 24, модель `kimi-k3.1-pro` и международный endpoint `https://api.moonshot.ai/v1`.
+Workflow `.github/workflows/kimi.yml` использует **Kimi Code CLI вместо OpenCode**, чтобы локально и в CI работал один и тот же агент. Устанавливаются закреплённый npm-пакет `@moonshot-ai/kimi-code@2.10.2`, Node.js 24 и модель `kimi-for-coding`. Используется Kimi Code API с Base URL `https://api.kimi.ai/coding/v1` и квота подписки Kimi Code, а не pay-as-you-go Kimi Open Platform.
 
 Агент запускается по новым комментариям:
 
@@ -67,14 +67,14 @@ Workflow `.github/workflows/kimi.yml` использует **Kimi Code CLI вм�
 
 Финальный ответ публикуется комментарием в том же Issue или PR. Журнал запуска находится в **Actions → Kimi Code → Run Kimi Code CLI**; полный `stream-json` сохраняется в JSONL-файл внутри временного каталога runner.
 
-Запуск разрешён только логину `Timur-P`. Боты, ответы агента и комментарии без команды игнорируются; редактирование комментария не создаёт повторный запуск. Отдельный preflight без `KIMI_API_KEY` и PAT определяет тип объекта и отклоняет PR из fork до checkout с `AGENT_GITHUB_TOKEN` и до вызова модели. Для agent job действуют timeout 15 минут и concurrency с отменой предыдущего запуска по паре «репозиторий + номер Issue/PR».
+Запуск разрешён только логину `Timur-P`. Боты, ответы агента и комментарии без команды игнорируются; редактирование комментария не создаёт повторный запуск. Отдельный preflight без `KIMI_CODE_API_KEY` и PAT определяет тип объекта и отклоняет PR из fork до checkout с `AGENT_GITHUB_TOKEN` и до вызова модели. Для agent job действуют timeout 15 минут и concurrency с отменой предыдущего запуска по паре «репозиторий + номер Issue/PR».
 
 Необходимые GitHub Actions Secrets:
 
-- `KIMI_API_KEY` — ключ международного Moonshot API;
+- `KIMI_CODE_API_KEY` — ключ Kimi Code API, созданный в [Kimi Code Console](https://www.kimi.ai/code/console);
 - `AGENT_GITHUB_TOKEN` — токен checkout, push и создания PR.
 
-Обычные Issues и комментарии используют автоматический `GITHUB_TOKEN`. Значения секретов не хранятся в `.github/kimi/config.toml`.
+Обычные Issues и комментарии используют автоматический `GITHUB_TOKEN`. Значения секретов не хранятся в `.github/kimi/config.toml`. Аутентификация выполняется только ключом из Kimi Code Console; локальные OAuth credentials не переносятся.
 
 Ограничения Kimi отличаются от OpenCode `external_directory`: вместо отдельного параметра используются deny-правила `Read`/`Write`/`Edit` для секретов, SSH/cloud credentials, системных и пользовательских каталогов, а также deny-правила опасных команд. Чтение `~/.agents/skills` разрешено. Это практические ограничения инструментов, а не полная изоляция файловой системы; основные границы — ephemeral runner, allowlist автора, запрет fork, минимальные GitHub permissions и deny-правила.
 

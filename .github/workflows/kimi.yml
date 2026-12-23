@@ -150,10 +150,11 @@ jobs:
 
       - name: Run Kimi
         env:
-          KIMI_MODEL_NAME: kimi-k3.1-pro
+          KIMI_MODEL_NAME: kimi-for-coding
           KIMI_MODEL_PROVIDER_TYPE: kimi
-          KIMI_MODEL_BASE_URL: https://api.moonshot.ai/v1
-          KIMI_MODEL_API_KEY: ${{ secrets.KIMI_API_KEY }}
+          KIMI_MODEL_BASE_URL: https://api.kimi.ai/coding/v1
+          KIMI_MODEL_API_KEY: ${{ secrets.KIMI_CODE_API_KEY }}
+          KIMI_MODEL_THINKING_EFFORT: high
           KIMI_CODE_TRUST_WORKSPACE: '1'
           AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
