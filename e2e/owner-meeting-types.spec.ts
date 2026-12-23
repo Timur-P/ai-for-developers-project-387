@@ -29,4 +29,18 @@ test('владелец возвращается из типов встреч в 
   await expect(
     page.getByRole('heading', { name: 'Защищённый раздел владельца' }),
   ).toBeVisible()
+  await expect(
+    page.getByText(`Вошли как ${appServer.ownerLogin}`),
+  ).toBeVisible()
+
+  await page.reload()
+  await page.waitForURL('**/owner')
+  await expect(page).toHaveURL(/\/owner$/)
+  await expect(page.getByRole('textbox', { name: 'Логин' })).toHaveCount(0)
+  await expect(
+    page.getByRole('heading', { name: 'Защищённый раздел владельца' }),
+  ).toBeVisible()
+  await expect(
+    page.getByText(`Вошли как ${appServer.ownerLogin}`),
+  ).toBeVisible()
 })
