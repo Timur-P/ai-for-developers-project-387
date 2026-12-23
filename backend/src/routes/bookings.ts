@@ -49,6 +49,7 @@ export async function bookingRoutes(
                 phone: { type: 'string' },
                 email: { type: ['string', 'null'] },
                 comment: { type: ['string', 'null'] },
+                topic: { type: ['string', 'null'] },
               },
               required: ['name', 'phone'],
               additionalProperties: false,

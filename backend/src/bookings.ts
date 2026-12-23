@@ -184,8 +184,8 @@ export function createBooking(
         `INSERT INTO bookings (
           id, meeting_type_id, meeting_type_name, meeting_type_description,
           duration_minutes, guest_name, guest_phone, guest_email, guest_comment,
-          starts_at, ends_at, created_at, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed')`,
+          guest_topic, starts_at, ends_at, created_at, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed')`,
       )
       .run(
         bookingId,
@@ -197,6 +197,7 @@ export function createBooking(
         normalized.value.phone,
         normalized.value.email,
         normalized.value.comment,
+        normalized.value.topic,
         startsAt,
         endsAt,
         now,

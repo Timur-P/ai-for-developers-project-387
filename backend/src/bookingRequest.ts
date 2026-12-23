@@ -21,6 +21,7 @@ export function createBookingRequestHash(input: CreateBookingRequest) {
           phone: guest.phone,
           email: guest.email,
           comment: guest.comment,
+          topic: guest.topic,
         },
       }),
     )

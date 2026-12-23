@@ -285,6 +285,7 @@ export interface components {
             phone: string;
             email?: string | null;
             comment?: string | null;
+            topic?: string | null;
         };
         Health: {
             status: string;
@@ -335,6 +336,7 @@ export interface components {
             phone: string;
             email: string | null;
             comment: string | null;
+            topic: string | null;
         };
         OwnerMeetingType: {
             /** Format: uuid */

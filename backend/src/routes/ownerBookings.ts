@@ -23,6 +23,7 @@ interface OwnerBookingRow {
   guest_phone: string
   guest_email: string | null
   guest_comment: string | null
+  guest_topic: string | null
   starts_at: number
   ends_at: number
   created_at: number
@@ -46,6 +47,7 @@ function toOwnerBooking(row: OwnerBookingRow) {
       phone: row.guest_phone,
       email: row.guest_email,
       comment: row.guest_comment,
+      topic: row.guest_topic,
     },
     startAt: new Date(row.starts_at).toISOString(),
     endAt: new Date(row.ends_at).toISOString(),
