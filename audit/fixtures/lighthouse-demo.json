@@ -1,0 +1,63 @@
+{
+  "lighthouseVersion": "12.8.2",
+  "requestedUrl": "https://demo.call-calendar.local/",
+  "finalUrl": "https://demo.call-calendar.local/",
+  "fetchTime": "2026-01-01T00:00:00.000Z",
+  "gatherMode": "navigation",
+  "userAgent": "Lighthouse educational fixture",
+  "demo": true,
+  "demoNotice": "Искусственный учебный пример. Это не подтверждённый дефект приложения.",
+  "environment": {
+    "hostUserAgent": "Educational fixture",
+    "benchmarkIndex": 1000
+  },
+  "runWarnings": [
+    "Искусственный учебный пример; не использовать как подтверждённый дефект приложения."
+  ],
+  "configSettings": {
+    "emulatedFormFactor": "mobile",
+    "locale": "ru-RU",
+    "onlyCategories": ["performance"]
+  },
+  "categories": {
+    "performance": {
+      "id": "performance",
+      "title": "Performance",
+      "score": 0.42,
+      "auditRefs": [
+        {
+          "id": "largest-contentful-paint",
+          "weight": 25,
+          "group": "metrics"
+        }
+      ]
+    }
+  },
+  "audits": {
+    "largest-contentful-paint": {
+      "id": "largest-contentful-paint",
+      "title": "Largest Contentful Paint",
+      "description": "Учебная находка: главная страница загружается медленно, LCP превышает рекомендуемые 2,5 секунды.",
+      "score": 0.42,
+      "scoreDisplayMode": "numeric",
+      "numericValue": 6000,
+      "numericUnit": "millisecond",
+      "displayValue": "6,0 s",
+      "details": {
+        "type": "metric",
+        "value": 6000,
+        "educational": true
+      }
+    },
+    "server-response-time": {
+      "id": "server-response-time",
+      "title": "Initial server response time was short",
+      "description": "Учебное контрольное значение без находки.",
+      "score": 1,
+      "scoreDisplayMode": "binary",
+      "numericValue": 100,
+      "numericUnit": "millisecond",
+      "displayValue": "100 ms"
+    }
+  }
+}
