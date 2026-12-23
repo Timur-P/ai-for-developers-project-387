@@ -1,7 +1,7 @@
 {
   "name": "call-calendar",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Календарь звонков (Cal.com-lite): бронирование календаря. Бекенд Fastify + фронтенд Vite/React/TS/Material UI, контракт TypeSpec -> OpenAPI -> клиентский SDK.",
   "workspaces": [
     "frontend",

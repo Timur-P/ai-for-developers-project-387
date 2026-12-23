@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.1.0](https://github.com/Timur-P/ai-for-developers-project-387/compare/v1.0.1...v1.1.0) (2026-12-23)
+
+
+### Features
+
+* поле «Тема звонка» в форме гостя и карточке владельца ([#5](https://github.com/Timur-P/ai-for-developers-project-387/issues/5)) ([8a2d955](https://github.com/Timur-P/ai-for-developers-project-387/commit/8a2d955c966422cc07c691dfaebd1a3c47a41820))
+* регулярный аудит приложения ([af2360e](https://github.com/Timur-P/ai-for-developers-project-387/commit/af2360e9cb083ccd1a6c88912f7d8b6797b62e25))
+* регулярный аудит приложения ([9fd00a9](https://github.com/Timur-P/ai-for-developers-project-387/commit/9fd00a907bf5fe45489d70e8dbbe80dc31b47c12))
+* тема звонка в API, хранилище и списке встреч владельца ([#5](https://github.com/Timur-P/ai-for-developers-project-387/issues/5)) ([c25106f](https://github.com/Timur-P/ai-for-developers-project-387/commit/c25106f68a733d44c2e102f21b574dd1e7093854))
+
+
+### Bug Fixes
+
+* использовать актуальные jobs при подсчёте Kimi ([dfb024a](https://github.com/Timur-P/ai-for-developers-project-387/commit/dfb024af03489e9d72394ea48c5bfa4d6e1b3a91))
+* кнопка возврата в /owner на странице типов встреч ([#13](https://github.com/Timur-P/ai-for-developers-project-387/issues/13)) ([dd1fab0](https://github.com/Timur-P/ai-for-developers-project-387/commit/dd1fab0e42b2fba3d26671de17a4d141516aa25f))
+* публиковать отчёт об исчерпании лимита Kimi ([f6e9b49](https://github.com/Timur-P/ai-for-developers-project-387/commit/f6e9b491b7355abb803b660ed77c391a681fdd04))
+
 ## [1.0.1](https://github.com/Timur-P/ai-for-developers-project-387/compare/v1.0.0...v1.0.1) (2026-12-23)
 
 
