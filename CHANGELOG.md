@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/Timur-P/ai-for-developers-project-387/compare/v1.0.0...v1.0.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* сохранить результаты интерактивных запусков Kimi ([f75a858](https://github.com/Timur-P/ai-for-developers-project-387/commit/f75a85872c425950dc70fbc9e50517f0e6f6d146))
+
 ## 1.0.0 (2026-12-23)
 
 
