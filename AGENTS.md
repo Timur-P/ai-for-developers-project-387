@@ -54,6 +54,7 @@ Single-context layout with a root `GLOSSARY.md` and `docs/adr/`. See `docs/agent
 - `.github/workflows/check.yml` последовательно запускает `npm run build`, `npm run check`, `npm run test:race`, `npm run test:e2e` и `npm run test:docker` на Node.js 22.20.0 для pull request и push в `main`, предварительно устанавливая Playwright Chromium. Retry отключены, браузерные артефакты загружаются при падении.
 - `.github/workflows/hexlet-check.yml` запускается на каждый push/tag и вызывает `hexlet/project-action@release` с секретом `HEXLET_ID`. Не удалять и не редактировать.
 - `.github/workflows/kimi.yml` запускает Kimi Code CLI 2.10.2 по командам `/oc` и `/opencode` в новых комментариях Issues/PR. Доверенный автор — только `Timur-P`; PR из fork отклоняются в preflight до выдачи секретов модели и PAT.
+- `.github/workflows/kimi-triage.yml` запускает предварительный разбор новых Issues от `Timur-P` на `issues: opened`, пропускает ботов и Issues с метками опубликованных спецификаций/подготовленных тикетов из `docs/agents/triage-labels.md`. Агент только читает репозиторий и готовит один комментарий с вопросами и следующим шагом; timeout — 10 минут, concurrency — по репозиторию и номеру Issue.
 
 ## Правила для агента
 - Все коммиты оформляются по Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:` и т.д.). Пример: `feat: add booking form`.

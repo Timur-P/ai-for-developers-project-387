@@ -1,0 +1,210 @@
+name: Kimi Issue Triage
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: kimi-triage-${{ github.repository }}-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+env:
+  KIMI_CODE_NO_AUTO_UPDATE: '1'
+  KIMI_DISABLE_TELEMETRY: '1'
+  TRUSTED_AUTHOR: Timur-P
+  TRIAGE_SKIP_LABELS: ready-for-agent
+
+jobs:
+  triage:
+    name: Triage new Issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Evaluate new Issue
+        id: preflight
+        uses: actions/github-script@v7
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const payload = context.payload;
+            const issue = payload.issue;
+            core.setOutput('allowed', 'false');
+
+            if (payload.action !== 'opened' || !issue) {
+              core.info('Unsupported event payload.');
+              return;
+            }
+            if (issue.user?.type === 'Bot' || payload.sender?.type === 'Bot' || issue.user?.login?.endsWith('[bot]') || payload.sender?.login?.endsWith('[bot]')) {
+              core.info('Bot Issue ignored.');
+              return;
+            }
+            if (issue.user?.login !== process.env.TRUSTED_AUTHOR || payload.sender?.login !== process.env.TRUSTED_AUTHOR) {
+              core.info('Issue author is not in the allowlist.');
+              return;
+            }
+
+            const skipLabels = (process.env.TRIAGE_SKIP_LABELS ?? '')
+              .split(',')
+              .map((label) => label.trim())
+              .filter(Boolean);
+            const currentIssue = (await github.rest.issues.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number,
+            })).data;
+            const currentLabels = currentIssue.labels
+              .map((label) => typeof label === 'string' ? label : label.name)
+              .filter(Boolean);
+            const matchedLabels = skipLabels.filter((label) => currentLabels.includes(label));
+
+            if (matchedLabels.length > 0) {
+              core.info(`Published spec or prepared ticket ignored; matched labels: ${matchedLabels.join(', ')}.`);
+              return;
+            }
+
+            core.setOutput('allowed', 'true');
+            core.info(`Authorized automatic triage for Issue #${issue.number}.`);
+
+      - name: Checkout repository
+        if: steps.preflight.outputs.allowed == 'true'
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        if: steps.preflight.outputs.allowed == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install Kimi Code CLI
+        if: steps.preflight.outputs.allowed == 'true'
+        run: |
+          npm install --global @moonshot-ai/kimi-code@2.10.2
+          kimi --version
+
+      - name: Install Matt Pocock skills
+        if: steps.preflight.outputs.allowed == 'true'
+        run: |
+          npx --yes skills@latest add mattpocock/skills --skill '*' --agent opencode --global --yes
+          for skill in triage to-spec to-tickets; do
+            test -f "$HOME/.agents/skills/$skill/SKILL.md"
+          done
+
+      - name: Prepare isolated Kimi home
+        if: steps.preflight.outputs.allowed == 'true'
+        run: |
+          export KIMI_CODE_HOME="$RUNNER_TEMP/kimi-code-home"
+          echo "KIMI_CODE_HOME=$KIMI_CODE_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$KIMI_CODE_HOME"
+          cp .github/kimi/config.toml "$KIMI_CODE_HOME/config.toml"
+          kimi doctor config "$KIMI_CODE_HOME/config.toml"
+
+      - name: Run Kimi
+        if: steps.preflight.outputs.allowed == 'true'
+        env:
+          KIMI_MODEL_NAME: kimi-for-coding
+          KIMI_MODEL_PROVIDER_TYPE: kimi
+          KIMI_MODEL_BASE_URL: https://api.kimi.ai/coding/v1
+          KIMI_MODEL_API_KEY: ${{ secrets.KIMI_CODE_API_KEY }}
+          KIMI_MODEL_THINKING_EFFORT: high
+          KIMI_CODE_TRUST_WORKSPACE: '1'
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          export PROMPT_FILE="$RUNNER_TEMP/kimi-triage-prompt.txt"
+          export JSONL_FILE="$RUNNER_TEMP/kimi-triage-response.jsonl"
+          export RESPONSE_FILE="$RUNNER_TEMP/kimi-triage-final-response.md"
+
+          node <<'NODE'
+          const fs = require('node:fs');
+          const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+          const issue = event.issue;
+          if (!issue) throw new Error('Issue payload is missing.');
+
+          const issueContext = {
+            number: issue.number,
+            title: issue.title,
+            body: issue.body ?? '',
+            author: issue.user?.login,
+            labels: issue.labels.map((label) => typeof label === 'string' ? label : label.name),
+          };
+          const prompt = [
+            'Ты Kimi Code CLI, выполняющий автоматический предварительный triage нового GitHub Issue.',
+            `Репозиторий: ${process.env.REPOSITORY}`,
+            `Номер Issue: #${issue.number}`,
+            '',
+            'Прочитай AGENTS.md, docs/agents/, описание нового Issue ниже и релевантный код приложения.',
+            'Выполни предварительный разбор по установленному скиллу triage, но остановись до применения итогового состояния.',
+            'Сначала установи, что приложение уже умеет и какой именно пользовательской возможности не хватает. Укажи, где проверил существующую функциональность.',
+            'Не предлагай готовое техническое решение до уточнения продуктовых границ.',
+            'Если данных недостаточно, задай человеку конкретные и содержательные вопросы.',
+            'Если данных достаточно, предложи следующий шаг: ручной вызов to-spec по этому Issue через /oc и обсуждение полученной спецификации.',
+            'Не изменяй код или другие файлы, не создавай ветки, коммиты, Issues и PR, не меняй метки и не закрывай Issue.',
+            'Не запускай to-spec или to-tickets автоматически.',
+            'Не публикуй комментарии и не выполняй других записей в GitHub: workflow опубликует итоговый ответ один раз.',
+            'Не выводи и не раскрывай секреты.',
+            '',
+            'Данные нового Issue в JSON:',
+            JSON.stringify(issueContext, null, 2),
+            '',
+            'Заверши работу одним Markdown-ответом для публикации комментарием с разделами именно в таком порядке: «Понял потребность», «Что уже есть», «Что нужно уточнить», «Следующий шаг».',
+          ].join('\n');
+          fs.writeFileSync(process.env.PROMPT_FILE, prompt);
+          NODE
+
+          PROMPT="$(cat "$PROMPT_FILE")"
+          set +e
+          kimi -p "$PROMPT" --output-format stream-json > "$JSONL_FILE"
+          KIMI_EXIT_CODE=$?
+          set -e
+          if [ "$KIMI_EXIT_CODE" -ne 0 ]; then
+            node <<'NODE'
+          const fs = require('node:fs');
+          const kimiHome = `${process.env.RUNNER_TEMP}/kimi-code-home`;
+          const jsonlPath = `${process.env.RUNNER_TEMP}/kimi-triage-response.jsonl`;
+          const jsonl = fs.existsSync(jsonlPath) ? fs.readFileSync(jsonlPath, 'utf8') : 'JSONL output was not created.';
+          const logPaths = [
+            ...fs.globSync(`${kimiHome}/sessions/*/*/logs/kimi-code.log`),
+            `${kimiHome}/logs/kimi-code.log`,
+          ].filter((path) => fs.existsSync(path));
+          let diagnostics = `JSONL output:\n${jsonl}`;
+          for (const logPath of logPaths) {
+            const logTail = fs.readFileSync(logPath, 'utf8').split('\n').slice(-300).join('\n');
+            diagnostics += `\nLog ${logPath}:\n${logTail}`;
+          }
+          for (const secret of [process.env.KIMI_MODEL_API_KEY, process.env.GITHUB_TOKEN]) {
+            if (secret) diagnostics = diagnostics.split(secret).join('<REDACTED>');
+          }
+          console.error(diagnostics.replace(/Bearer\s+\S+/gi, 'Bearer <REDACTED>'));
+          NODE
+            exit "$KIMI_EXIT_CODE"
+          fi
+
+          jq -rs '[.[] | select(.role == "assistant" and .content != null and (.tool_calls | not)) | .content] | last // empty' \
+            "$JSONL_FILE" > "$RESPONSE_FILE"
+          test -s "$RESPONSE_FILE"
+
+      - name: Publish final response
+        if: steps.preflight.outputs.allowed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          RESPONSE_FILE: ${{ runner.temp }}/kimi-triage-final-response.md
+          COMMENT_FILE: ${{ runner.temp }}/kimi-triage-comment.md
+        run: |
+          {
+            printf '<!-- kimi-triage-response -->\n\n'
+            printf '> *This was generated by AI during triage.*\n\n'
+            cat "$RESPONSE_FILE"
+          } > "$COMMENT_FILE"
+          gh issue comment "$ISSUE_NUMBER" --repo "$REPOSITORY" --body-file "$COMMENT_FILE"
